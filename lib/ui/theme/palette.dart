@@ -46,6 +46,11 @@ class HlPalette extends ThemeExtension<HlPalette> {
   /// Stop red for failures.
   final Color error;
 
+  /// Fixed colors for things that must look the same in both themes, such
+  /// as QR codes.
+  static const signWhite = Color(0xFFF2F2EE);
+  static const asphalt = Color(0xFF16181B);
+
   static const dark = HlPalette(
     base: Color(0xFF16181B),
     surface: Color(0xFF202328),

@@ -176,7 +176,8 @@ class EngineWorker {
         c.id,
         StopKind.failed,
         'Could not reach the other device. Check that Hyperlane is open on it '
-        'and that both are on the same network.',
+        'and that both are on the same network. If it is a Windows PC, look at '
+        'Hyperlane there: it says when Windows Firewall is in the way.',
       ));
     } catch (e) {
       _flush(c.id);

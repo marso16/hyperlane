@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/discovery.dart';
 import '../../services/lan_service.dart';
+import '../screens/scan_screen.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import 'glyphs.dart';
 import 'lane_marking.dart';
 import 'sign_plate.dart';
 
@@ -53,6 +57,11 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     }
   }
 
+  Future<void> _scan() async {
+    final device = await openScanScreen(context, widget.lan);
+    if (device != null && mounted) Navigator.of(context).pop(device);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
@@ -83,10 +92,25 @@ class _ConnectDialogState extends State<_ConnectDialog> {
                 'Find the address on the other device, under Exit > Direct address.',
                 style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
               ),
+              if (Platform.isAndroid) ...[
+                const SizedBox(height: 18),
+                SignPlate(
+                  style: PlateStyle.panel,
+                  onPressed: _busy ? null : _scan,
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('SCAN ITS CODE', style: HlText.plate.copyWith(fontSize: 17))),
+                      const GlyphIcon(Glyph.arrow, size: 20),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text('OR TYPE THE ADDRESS', style: HlText.marker.copyWith(color: p.muted)),
+              ],
               const SizedBox(height: 18),
               TextField(
                 controller: _text,
-                autofocus: true,
+                autofocus: !Platform.isAndroid,
                 enabled: !_busy,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 style: HlText.mono.copyWith(fontSize: 18, color: p.text),

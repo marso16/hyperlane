@@ -21,7 +21,7 @@ Most phones from the last few years need `hyperlane-arm64-v8a.apk`. Older 32-bit
 - **Installer (recommended):** run `hyperlane-windows-x64.msi`. It installs for your user only (no admin prompt) into `%LocalAppData%\Programs\Hyperlane`, adds a Start menu entry, and in the *Custom Setup* step lets you choose whether to add a **desktop shortcut**. Uninstall it from *Settings > Apps > Installed apps*.
 - **Portable:** unzip `hyperlane-windows-x64.zip` anywhere and run `hyperlane.exe`.
 
-The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info > Run anyway**. When Windows Firewall asks, allow Hyperlane on **private networks**, or other devices will not find it.
+The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info > Run anyway**. When Windows Firewall asks, allow Hyperlane on **private networks**, or other devices will not find it. If that prompt was cancelled, or the network is set to Public, Hyperlane says so on its On-ramp and Exit screens and can fix it with one admin prompt.
 
 ## Updates
 
@@ -31,11 +31,11 @@ v0.1.0 has no updater, so install v0.2.0 manually once.
 
 ## Finding other devices
 
-Open Hyperlane on both devices, on the same Wi-Fi or wired network. They appear under **On-ramp > Nearby** within a couple of seconds. If they do not (guest Wi-Fi, "AP isolation", or a firewall blocking it), use **Connect by IP** with the address shown under **Exit > Direct address** on the other device.
+Open Hyperlane on both devices, on the same Wi-Fi or wired network. They appear under **On-ramp > Nearby** within a couple of seconds. If they do not (guest Wi-Fi, "AP isolation", or a firewall blocking it), use **Connect by IP** with the address shown under **Exit > Direct address** on the other device. On Android, **Connect by IP > Scan its code** reads the QR code shown there instead of typing.
 
 ## Sending files
 
-1. On the sending device, open **On-ramp** and load files with **Select files** (or **Folder** on Windows, **Gallery** on Android).
+1. On the sending device, open **On-ramp** and load files with **Select files** (or **Folder** on Windows, **Gallery** on Android). On Windows you can also drag files and folders onto the window.
 2. Tap the receiving device under **Nearby**.
 3. The other device asks whether to accept. Once it does, **In transit** shows the speed, the parallel lanes and every file.
 

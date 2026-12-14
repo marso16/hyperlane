@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/connect_code.dart';
 import '../core/discovery.dart';
 import '../core/ping.dart';
 import '../core/protocol.dart';
 import '../engine/transfer_engine.dart';
 import 'device_identity.dart';
+import 'firewall.dart';
 
 enum LanStatus { starting, online, failed }
 
@@ -16,12 +18,17 @@ enum LanStatus { starting, online, failed }
 /// transfer engine's server (which also answers "Connect by IP" pings) and
 /// runs discovery.
 class LanService extends ChangeNotifier {
-  LanService({EngineLink? engine}) : engine = engine ?? TransferEngine();
+  LanService({EngineLink? engine, FirewallMonitor? firewall})
+      : engine = engine ?? TransferEngine(),
+        firewall = firewall ?? FirewallMonitor();
 
   static const _platform = MethodChannel('dev.hyperlane/platform');
 
   /// Runs every transfer, in a background isolate.
   final EngineLink engine;
+
+  /// Whether Windows Firewall lets other devices in (Windows only).
+  final FirewallMonitor firewall;
 
   LanStatus status = LanStatus.starting;
   String? error;
@@ -56,6 +63,9 @@ class LanService extends ChangeNotifier {
       await discovery.start();
       _discovery = discovery;
       status = LanStatus.online;
+      // Opening the port is what makes Windows ask about the firewall; read
+      // the outcome now and again whenever the window comes back to front.
+      unawaited(firewall.check(force: true));
     } catch (e) {
       status = LanStatus.failed;
       error = 'Could not open the network connection: $e';
@@ -112,6 +122,23 @@ class LanService extends ChangeNotifier {
     );
   }
 
+  /// Connects with a scanned QR code: tries each address it lists until one
+  /// answers. Throws with the last error if none does.
+  Future<DiscoveredDevice> connectByCode(ConnectCode code) async {
+    Object error = const FormatException('That code lists no address.');
+    for (final a in code.addresses) {
+      try {
+        return await connectByAddress('$a:${code.port}');
+      } on FormatException catch (e) {
+        error = e;
+        if (e.message == 'That address is this device.') rethrow;
+      } catch (e) {
+        error = e;
+      }
+    }
+    throw error;
+  }
+
   void forget(String id) => _discovery?.remove(id);
 
   @override
@@ -121,6 +148,7 @@ class LanService extends ChangeNotifier {
     _sub?.cancel();
     _discovery?.dispose();
     engine.dispose();
+    firewall.dispose();
     if (Platform.isAndroid) {
       _platform.invokeMethod('releaseMulticastLock').catchError((_) {});
     }

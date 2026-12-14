@@ -1,7 +1,10 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
 
+#include "firewall.h"
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -25,6 +28,29 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  windows_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "dev.hyperlane/windows",
+      &flutter::StandardMethodCodec::GetInstance());
+  windows_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "firewallStatus") {
+          result->Success(flutter::EncodableValue(hyperlane::FirewallStatus()));
+        } else if (call.method_name() == "fixFirewall") {
+          bool include_public = false;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto found = args->find(flutter::EncodableValue(std::string("includePublic")));
+            if (found != args->end()) {
+              if (const auto* value = std::get_if<bool>(&found->second)) include_public = *value;
+            }
+          }
+          result->Success(flutter::EncodableValue(hyperlane::FixFirewall(GetHandle(), include_public)));
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +66,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  windows_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

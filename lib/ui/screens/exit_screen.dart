@@ -1,13 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/connect_code.dart';
 import '../../services/lan_service.dart';
 import '../../services/transfer_hub.dart';
 import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
 import '../widgets/offer_dialog.dart';
+import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import '../widgets/transit_widgets.dart';
@@ -42,6 +45,7 @@ class ExitScreen extends StatelessWidget {
           title: 'Exit',
           caption: 'Incoming files leave the lane here.',
           children: [
+            FirewallNotice(firewall: lan.firewall),
             SignPlate(
               style: PlateStyle.panel,
               chamfer: 18,
@@ -95,10 +99,26 @@ class ExitScreen extends StatelessWidget {
             _AddressRow(label: 'PORT', value: '${lan.port}'),
             const SizedBox(height: 8),
             Text(
-              'On a network where devices do not appear by themselves, type this '
-              'address into Connect by IP on the other device.',
+              lan.addresses.isEmpty
+                  ? 'On a network where devices do not appear by themselves, type this '
+                      'address into Connect by IP on the other device.'
+                  : 'On a network where devices do not appear by themselves, scan this '
+                      'code with Hyperlane on a phone, or type the address into Connect '
+                      'by IP on the other device.',
               style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
             ),
+            if (lan.addresses.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: QrPlate(
+                  data: ConnectCode(
+                    addresses: [for (final a in lan.addresses) a.address],
+                    port: lan.port,
+                  ).encode(),
+                ),
+              ),
+            ],
             const SizedBox(height: 28),
             const SectionMarker('Incoming'),
             const SizedBox(height: 12),

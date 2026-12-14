@@ -14,6 +14,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/connect_dialog.dart';
 import '../widgets/device_plate.dart';
+import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
 import '../widgets/markers.dart';
@@ -115,6 +116,7 @@ class OnRampScreen extends StatelessWidget {
           title: 'On-ramp',
           caption: 'Load files, pick a device, go.',
           children: [
+            FirewallNotice(firewall: lan.firewall),
             if (hub.transfers.isNotEmpty) ...[
               SectionMarker(
                 'In transit',
@@ -189,7 +191,10 @@ class OnRampScreen extends StatelessWidget {
                 ),
               )
             else if (ramp.isEmpty)
-              const LaneEmptyState(message: 'Nothing on the ramp yet.', lanes: 1)
+              LaneEmptyState(
+                message: desktop ? 'Nothing on the ramp yet. Drop files or folders anywhere on this window.' : 'Nothing on the ramp yet.',
+                lanes: 1,
+              )
             else ...[
               for (var i = 0; i < ramp.length && i < _previewRows; i++)
                 _LoadedRow(

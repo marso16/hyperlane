@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:async';
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/android_glue.dart';
 import '../../services/transfer_hub.dart';
@@ -45,19 +47,65 @@ class _HomeShellState extends State<HomeShell> {
   final _asked = <String>{};
   bool _asking = false;
   StreamSubscription<int>? _shares;
+  AppLifecycleListener? _lifecycle;
+
+  /// Files are being dragged over the window.
+  bool _dragging = false;
+
+  static final _desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   void initState() {
     super.initState();
     widget.hub.addListener(_onHub);
     _shares = widget.android?.shared.listen(_onShared);
+    if (Platform.isWindows) {
+      // The user may have changed the network or the firewall elsewhere.
+      _lifecycle = AppLifecycleListener(onResume: () => widget.hub.lan.firewall.check());
+    }
   }
 
   @override
   void dispose() {
     widget.hub.removeListener(_onHub);
     _shares?.cancel();
+    _lifecycle?.dispose();
     super.dispose();
+  }
+
+  void _say(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Files and folders dropped anywhere on the window go onto the ramp.
+  Future<void> _onDrop(DropDoneDetails details) async {
+    setState(() {
+      _dragging = false;
+      _index = 0;
+    });
+    final hub = widget.hub;
+    var offered = 0;
+    var added = 0;
+    for (final item in details.files) {
+      final path = item.path;
+      if (path.isEmpty) continue;
+      offered++;
+      if (await FileSystemEntity.isDirectory(path)) {
+        added += await hub.addFolder(path) > 0 ? 1 : 0;
+      } else {
+        added += await hub.addFiles([path]);
+      }
+    }
+    if (!mounted || offered == 0) return;
+    if (added == 0) {
+      _say('Nothing new to load: already on the ramp, empty, or not readable.');
+    } else if (added < offered) {
+      _say('Loaded $added of $offered. The rest were already loaded or could not be read.');
+    } else {
+      _say(offered == 1 ? 'Loaded. Pick a device to send it.' : 'Loaded $offered items. Pick a device to send them.');
+    }
   }
 
   /// Files shared from another app land on the ramp: show it.
@@ -117,7 +165,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       child: KeyedSubtree(key: ValueKey(_index), child: _screen()),
     );
-    final body = Column(
+    Widget body = Column(
       children: [
         UpdateBanner(
           controller: widget.updates,
@@ -126,6 +174,19 @@ class _HomeShellState extends State<HomeShell> {
         Expanded(child: screen),
       ],
     );
+    if (_desktop) {
+      body = DropTarget(
+        onDragEntered: (_) => setState(() => _dragging = true),
+        onDragExited: (_) => setState(() => _dragging = false),
+        onDragDone: _onDrop,
+        child: Stack(
+          children: [
+            body,
+            if (_dragging) const Positioned.fill(child: _DropOverlay()),
+          ],
+        ),
+      );
+    }
 
     if (wide) {
       return Scaffold(
@@ -152,6 +213,70 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
+}
+
+/// Shown while files hover over the window: an on-ramp merge sign.
+class _DropOverlay extends StatelessWidget {
+  const _DropOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    return IgnorePointer(
+      child: Container(
+        color: p.base.withValues(alpha: 0.88),
+        padding: const EdgeInsets.all(28),
+        child: CustomPaint(
+          painter: _DashedFrame(color: p.accent),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('DROP TO LOAD', style: HlText.sign.copyWith(fontSize: 44, color: p.accent)),
+                const SizedBox(height: 8),
+                Text(
+                  'Files and folders join the on-ramp.',
+                  style: TextStyle(color: p.text, fontSize: 15),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A rectangle drawn in lane-marking dashes.
+class _DashedFrame extends CustomPainter {
+  _DashedFrame({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 4;
+    const dash = 22.0, gap = 14.0;
+    void line(Offset a, Offset b) {
+      final length = (b - a).distance;
+      final dir = (b - a) / length;
+      for (var d = 0.0; d < length; d += dash + gap) {
+        final end = d + dash > length ? length : d + dash;
+        canvas.drawLine(a + dir * d, a + dir * end, paint);
+      }
+    }
+
+    final r = Offset.zero & size;
+    line(r.topLeft, r.topRight);
+    line(r.topRight, r.bottomRight);
+    line(r.bottomRight, r.bottomLeft);
+    line(r.bottomLeft, r.topLeft);
+  }
+
+  @override
+  bool shouldRepaint(_DashedFrame old) => old.color != color;
 }
 
 class _Wordmark extends StatelessWidget {
