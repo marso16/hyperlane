@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.0.1
+## 1.0.2
+
+- **Support Hyperlane** (from 1.0.1, which was never published).
+- **Fixed:** a sender that reconnected almost instantly could make the receiver start the files over instead of continuing them.
+
+## 1.0.1 (not published)
 
 - **Support Hyperlane:** Settings now ends with donation addresses (USDT on TRON, and Bitcoin), each with a copy button and a QR code. Nothing else changes, and nothing ever asks you to donate.
 

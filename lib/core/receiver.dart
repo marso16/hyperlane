@@ -100,6 +100,18 @@ class TransferServer {
   /// of `photo.jpg` into one folder never pick the same name.
   final _reserved = <String>{};
 
+  /// Records still being written by sessions that ended. Read only once
+  /// they are on disk, so a sender that reconnects at once is not treated
+  /// as new.
+  final _saves = <Future<void>>{};
+
+  void _track(Future<void> save) {
+    _saves.add(save);
+    save.whenComplete(() => _saves.remove(save));
+  }
+
+  Future<void> _quiet() => Future.wait(_saves.toList());
+
   int? get port => _server?.port;
 
   /// Binds the listening socket and returns the actual port.
@@ -126,6 +138,7 @@ class TransferServer {
       live.cancel('The receiver cancelled the transfer.');
       return;
     }
+    await _quiet();
     await store?.delete(sid, withParts: true);
   }
 
@@ -165,6 +178,7 @@ class TransferServer {
     final sid = msg['sid'];
     final s = store;
     if (!isValidId(sid) || s == null || _sessions.containsKey(sid)) return;
+    await _quiet();
     final m = await s.meta(sid as String);
     if (m == null || m.complete || m.peerId != PeerInfo.fromJson(msg['from']).id) return;
     await s.delete(sid, withParts: true);
@@ -208,6 +222,7 @@ class TransferServer {
 
     ResumeState? state;
     final s = store;
+    await _quiet();
     if (wantsResume && s != null && from.id.isNotEmpty) {
       final m = await s.meta(sid as String);
       if (m != null && m.complete && m.peerId == from.id && m.fingerprint == filesFingerprint(files)) {
@@ -321,6 +336,11 @@ class ReceiveSession {
   int _writing = 0;
   Completer<void>? _drained;
   Future<void> _saving = Future.value();
+
+  void _setSaving(Future<void> next) {
+    _saving = next;
+    _server._track(next);
+  }
 
   /// True when this continues a transfer accepted earlier, without asking.
   bool resumed = false;
@@ -437,7 +457,7 @@ class ReceiveSession {
     final meta = _meta;
     if (store == null || meta == null || offer.from.id.isEmpty) return;
     _haveDirty = false;
-    _saving = _saving.then((_) => store.saveHave(meta.sid, have)).catchError((Object _) {});
+    _setSaving(_saving.then((_) => store.saveHave(meta.sid, have)).catchError((Object _) {}));
   }
 
   void _release() {
@@ -531,7 +551,7 @@ class ReceiveSession {
     if (store != null && meta != null && offer.from.id.isNotEmpty) {
       // Marked before saying "done", so a sender that misses the "done"
       // and comes back is told it is finished instead of asked again.
-      _saving = _saving.then((_) => store.markComplete(meta)).catchError((Object _) {});
+      _setSaving(_saving.then((_) => store.markComplete(meta)).catchError((Object _) {}));
       await _saving;
     }
     try {
@@ -571,7 +591,7 @@ class ReceiveSession {
         }
         // Save once the chunk being written (if any) is on disk.
         final drained = _writing == 0 ? Future<void>.value() : (_drained = Completer<void>()).future;
-        _saving = _saving.then((_) => drained);
+        _setSaving(_saving.then((_) => drained));
         _save();
       } else {
         for (final s in _sinks) {
@@ -579,7 +599,7 @@ class ReceiveSession {
         }
         final store = _server.store;
         if (store != null) {
-          _saving = _saving.then((_) => store.delete(offer.sessionId)).catchError((Object _) {});
+          _setSaving(_saving.then((_) => store.delete(offer.sessionId)).catchError((Object _) {}));
         }
       }
     }
