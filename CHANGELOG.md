@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- **Support Hyperlane:** Settings now ends with donation addresses (USDT on TRON, and Bitcoin), each with a copy button and a QR code. Nothing else changes, and nothing ever asks you to donate.
+
 ## 1.0.0
 
 The first stable release. Everything from the 0.x previews, now considered ready for everyday use on Windows and Android. Nothing changes in how the app works compared with 0.7.0.

@@ -24,6 +24,8 @@ No cloud, no account, no internet: files go straight from one device to the othe
 - **Android:** share to Hyperlane from any app, send whole folders, and keep transferring with the screen off.
 - **Updates itself** from this repository's releases, after checking each download.
 
+Free and open source. If you find it useful, you can [support Hyperlane](#support-hyperlane).
+
 ## Download
 
 Get the latest version from the [Releases page](../../releases).
@@ -67,6 +69,17 @@ Hyperlane checks this repository for new versions at launch (switchable in **Set
 Hyperlane has no servers and no account. Files and device names only travel between your devices on your local network. The only internet request is the update check against GitHub, which you can turn off.
 
 Transfers are not encrypted: use Hyperlane on networks you trust, such as your home network.
+
+## Support Hyperlane
+
+Hyperlane is free, with no ads and no tracking. If it saves you time, a donation helps keep it going. The same addresses are in the app under **Settings > Support Hyperlane**, with QR codes.
+
+| Coin | Network | Address |
+|---|---|---|
+| USDT | **TRON (TRC20)** | `TV8Hy9fdsjkQt7hE5GnVkDMAWFhMCTVNzo` |
+| Bitcoin | **Bitcoin** | `bc1qv7vt2nnn80t484twmcnhx9hsgnw2unny0zsn9t` |
+
+Send each coin only on the network shown: coins sent on another network are lost.
 
 ## Build it yourself
 

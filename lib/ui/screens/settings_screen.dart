@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/support.dart';
 import '../../services/lan_service.dart';
 import '../../services/settings_store.dart';
 import '../../services/storage.dart';
@@ -11,6 +13,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
+import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import 'updates_section.dart';
@@ -136,6 +139,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SectionMarker('Updates'),
           const SizedBox(height: 12),
           UpdatesSection(controller: widget.updates),
+          const SizedBox(height: 28),
+          const SectionMarker('Support Hyperlane'),
+          const SizedBox(height: 12),
+          Text(
+            'Hyperlane is free, with no ads and no tracking. If it saves you time, '
+            'a donation helps keep it going.',
+            style: TextStyle(color: HlPalette.of(context).muted, fontSize: 13.5, height: 1.45),
+          ),
+          const SizedBox(height: 12),
+          for (final d in donationAddresses) _DonationPanel(donation: d),
         ],
       ),
     );
@@ -459,6 +472,72 @@ class _NameDialogState extends State<_NameDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One donation address: coin and network, the address, copy and QR.
+class _DonationPanel extends StatefulWidget {
+  const _DonationPanel({required this.donation});
+  final DonationAddress donation;
+
+  @override
+  State<_DonationPanel> createState() => _DonationPanelState();
+}
+
+class _DonationPanelState extends State<_DonationPanel> {
+  bool _qr = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.donation.address));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${widget.donation.coin} address copied. Send on ${widget.donation.network} only.'),
+      ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    final d = widget.donation;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      color: p.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: d.coin.toUpperCase(), style: HlText.plate.copyWith(fontSize: 16, color: p.text)),
+                    TextSpan(text: '   ${d.network.toUpperCase()}', style: HlText.marker.copyWith(color: p.accent)),
+                  ]),
+                ),
+              ),
+              _SmallAction(label: 'COPY', onTap: _copy),
+              const SizedBox(width: 8),
+              _SmallAction(label: _qr ? 'HIDE' : 'QR', onTap: () => setState(() => _qr = !_qr)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SelectableText(d.address, style: HlText.mono.copyWith(color: p.muted, fontSize: 12.5)),
+          if (_qr) ...[
+            const SizedBox(height: 12),
+            QrPlate(data: d.address, size: 168, label: 'QR code of the ${d.coin} donation address'),
+            const SizedBox(height: 8),
+            Text(
+              'Send only ${d.coin} on the ${d.network} network to this address. '
+              'Anything else is lost.',
+              style: TextStyle(color: p.muted, fontSize: 12.5, height: 1.4),
+            ),
+          ],
+        ],
       ),
     );
   }

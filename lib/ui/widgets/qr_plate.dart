@@ -8,10 +8,18 @@ import '../theme/palette.dart';
 /// Always dark on light, in both themes: many scanners cannot read an
 /// inverted code.
 class QrPlate extends StatelessWidget {
-  const QrPlate({super.key, required this.data, this.size = 196});
+  const QrPlate({
+    super.key,
+    required this.data,
+    this.size = 196,
+    this.label = 'QR code for connecting to this device',
+  });
 
   final String data;
   final double size;
+
+  /// What screen readers say for the code.
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +28,7 @@ class QrPlate extends StatelessWidget {
       errorCorrectLevel: QrErrorCorrectLevel.medium,
     ));
     return Semantics(
-      label: 'QR code for connecting to this device',
+      label: label,
       image: true,
       child: Container(
         width: size,
