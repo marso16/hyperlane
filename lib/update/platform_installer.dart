@@ -64,15 +64,26 @@ class AndroidInstaller extends PlatformInstaller {
 class WindowsInstaller extends PlatformInstaller {
   String get _installDir => p.dirname(Platform.resolvedExecutable);
 
+  /// True when running from the folder the per-user .msi installs to. Those
+  /// installs update with the next .msi; the portable zip updates in place.
+  bool get isMsiInstall {
+    final local = Platform.environment['LOCALAPPDATA'];
+    if (local == null || local.isEmpty) return false;
+    final msiDir = p.join(local, 'Programs', 'Hyperlane');
+    return p.equals(p.normalize(_installDir).toLowerCase(), p.normalize(msiDir).toLowerCase());
+  }
+
   @override
   bool get requiresDigest => true;
 
   @override
-  Future<String> assetName() async => 'hyperlane-windows-x64.zip';
+  Future<String> assetName() async =>
+      isMsiInstall ? 'hyperlane-windows-x64.msi' : 'hyperlane-windows-x64.zip';
 
   @override
   Future<String?> blocker() async {
     if (kDebugMode) return 'Updates are disabled in debug builds.';
+    if (isMsiInstall) return null; // per-user: no admin needed
     final probe = File(p.join(_installDir, '.hyperlane-write-test'));
     try {
       await probe.writeAsString('ok');
@@ -88,9 +99,34 @@ class WindowsInstaller extends PlatformInstaller {
   Future<void> resolveBlocker() async {}
 
   /// Writes a small PowerShell script that waits for this process to exit,
-  /// unpacks the zip over the install folder and starts Hyperlane again.
+  /// installs the update and starts Hyperlane again. An .msi goes through
+  /// Windows Installer; a zip is unpacked over the app folder.
   @override
-  Future<void> install(File zip) async {
+  Future<void> install(File file) async {
+    if (file.path.toLowerCase().endsWith('.msi')) return _installMsi(file);
+    return _installZip(file);
+  }
+
+  Future<void> _installMsi(File msi) async {
+    final script = File(p.join(msi.parent.path, 'hyperlane-apply-msi.ps1'));
+    await script.writeAsString(_msiScript);
+    await Process.start(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-WindowStyle', 'Hidden',
+        '-File', script.path,
+        '-ProcessId', '$pid',
+        '-Msi', msi.path,
+        '-Exe', Platform.resolvedExecutable,
+      ],
+      mode: ProcessStartMode.detached,
+    );
+    exit(0);
+  }
+
+  Future<void> _installZip(File zip) async {
     final script = File(p.join(zip.parent.path, 'hyperlane-apply-update.ps1'));
     await script.writeAsString(_script);
     await Process.start(
@@ -109,6 +145,25 @@ class WindowsInstaller extends PlatformInstaller {
     );
     exit(0);
   }
+
+  /// Runs the new .msi with a progress bar and no questions (/passive).
+  /// Windows Installer replaces the old version and keeps the user's
+  /// desktop-shortcut choice.
+  static const _msiScript = r'''
+param([int]$ProcessId, [string]$Msi, [string]$Exe)
+$log = Join-Path ([IO.Path]::GetTempPath()) 'hyperlane-update.log'
+function Log($m) { Add-Content -LiteralPath $log -Value ("{0}  {1}" -f (Get-Date -Format s), $m) }
+try {
+  Log "Waiting for Hyperlane ($ProcessId) to exit"
+  Wait-Process -Id $ProcessId -Timeout 30 -ErrorAction SilentlyContinue
+  $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$Msi`"", '/passive', '/norestart') -Wait -PassThru
+  Log ("msiexec finished with code " + $p.ExitCode)
+  Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
+} catch {
+  Log ("Update failed: " + $_)
+}
+Start-Process -FilePath $Exe
+''';
 
   static const _script = r'''
 param([int]$ProcessId, [string]$Zip, [string]$Dest, [string]$Exe)

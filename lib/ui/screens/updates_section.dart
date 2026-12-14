@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/speed.dart';
 import '../../update/update_controller.dart';
+import '../widgets/glyphs.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/lane_marking.dart';
@@ -221,9 +222,17 @@ class UpdateBanner extends StatelessWidget {
                           onTap: onOpen,
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(20, 10, 8, 10),
-                            child: Text(
-                              'UPDATE READY  ·  v${controller.update!.version}  →',
-                              style: HlText.plate.copyWith(fontSize: 15, color: p.onAccent),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'UPDATE READY  ·  v${controller.update!.version}',
+                                    style: HlText.plate.copyWith(fontSize: 15, color: p.onAccent),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                GlyphIcon(Glyph.arrow, size: 16, color: p.onAccent),
+                              ],
                             ),
                           ),
                         ),

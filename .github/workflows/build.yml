@@ -29,6 +29,7 @@ jobs:
   android:
     name: Android APK
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,8 +43,6 @@ jobs:
           cache: true
       - run: flutter pub get
 
-      # Uses the release key when the repo secrets exist, otherwise the
-      # Gradle file falls back to debug signing.
       - name: Set up release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -63,9 +62,6 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
-      # Version shown in the app: the tag (v0.2.0 -> 0.2.0) on release builds,
-      # pubspec.yaml otherwise. The build number must grow with every build so
-      # Android accepts updates, so it comes from the run counter.
       - name: Work out version
         id: ver
         shell: bash
@@ -101,6 +97,7 @@ jobs:
   windows:
     name: Windows x64
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,9 +106,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # Version shown in the app: the tag (v0.2.0 -> 0.2.0) on release builds,
-      # pubspec.yaml otherwise. The build number must grow with every build so
-      # Android accepts updates, so it comes from the run counter.
+
       - name: Work out version
         id: ver
         shell: bash
@@ -135,10 +130,30 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/hyperlane-windows-x64.zip
 
+      # Per-user .msi installer (windows/installer/hyperlane.wxs). WiX v5 is
+      # pinned on purpose: later major versions change the licence terms.
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
+      - name: Build the .msi
+        shell: pwsh
+        run: >-
+          wix build windows/installer/hyperlane.wxs
+          -arch x64
+          -ext WixToolset.UI.wixext
+          -d Version=${{ steps.ver.outputs.name }}
+          -d "AppDir=$PWD\build\windows\x64\runner\Release"
+          -o dist/hyperlane-windows-x64.msi
+
       - uses: actions/upload-artifact@v4
         with:
           name: hyperlane-windows
-          path: dist/hyperlane-windows-x64.zip
+          path: |
+            dist/hyperlane-windows-x64.zip
+            dist/hyperlane-windows-x64.msi
           if-no-files-found: error
 
   release:
@@ -157,5 +172,4 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
-          # 0.x versions and tags like v1.0.0-beta.1 are early builds.
           prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}

@@ -1,0 +1,11 @@
+<!--
+  Hyperlane mark without the plate (transparent background), for the Android
+  adaptive-icon foreground and anywhere the plate is drawn separately.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect x="236" y="236" width="128" height="552" fill="#FFB000"/>
+  <rect x="660" y="236" width="128" height="552" fill="#FFB000"/>
+  <polygon points="416,442 470,442 434,582 380,582" fill="#FFB000" fill-opacity="0.4"/>
+  <polygon points="504,442 558,442 522,582 468,582" fill="#FFB000" fill-opacity="0.7"/>
+  <polygon points="592,442 646,442 610,582 556,582" fill="#FFB000"/>
+</svg>

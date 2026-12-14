@@ -20,6 +20,10 @@ abstract final class Hl {
   static const protocolVersion = 1;
   static const transferPort = 53318;
 
+  /// UDP port and multicast group for finding devices on the LAN.
+  static const discoveryPort = 53319;
+  static const discoveryGroup = '239.255.83.17';
+
   static const chunkSize = 8 * 1024 * 1024;
   static const smallFile = 1024 * 1024;
   static const defaultStreams = 4;

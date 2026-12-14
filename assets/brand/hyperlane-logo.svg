@@ -1,0 +1,14 @@
+<!--
+  Hyperlane logo: "Lane H".
+  The H of Hyperlane on a cut-corner sign plate. The crossbar is three lane
+  dashes that brighten left to right: files speeding across the lane.
+  Colors: asphalt #16181B, lane amber #FFB000. Master size 1024 x 1024.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <polygon points="0,0 864,0 1024,160 1024,1024 160,1024 0,864" fill="#16181B"/>
+  <rect x="236" y="236" width="128" height="552" fill="#FFB000"/>
+  <rect x="660" y="236" width="128" height="552" fill="#FFB000"/>
+  <polygon points="416,442 470,442 434,582 380,582" fill="#FFB000" fill-opacity="0.4"/>
+  <polygon points="504,442 558,442 522,582 468,582" fill="#FFB000" fill-opacity="0.7"/>
+  <polygon points="592,442 646,442 610,582 556,582" fill="#FFB000"/>
+</svg>

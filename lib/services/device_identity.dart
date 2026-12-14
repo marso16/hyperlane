@@ -1,11 +1,18 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/errors.dart';
+import '../core/protocol.dart';
+
 /// What this device calls itself on the LAN.
-///
-/// M0 only reads values from the OS. Settings (M3) will let the user rename
-/// the device and will persist the choice.
 class DeviceIdentity {
-  const DeviceIdentity({required this.name, required this.osCode});
+  const DeviceIdentity({required this.id, required this.name, required this.osCode});
+
+  /// Random id, created once and kept, so other devices can tell us apart
+  /// even when two share a name.
+  final String id;
 
   /// Human-readable name shown on other devices' plates.
   final String name;
@@ -13,28 +20,63 @@ class DeviceIdentity {
   /// Short OS tag drawn in a square badge: WIN, AND, LNX, MAC or IOS.
   final String osCode;
 
-  factory DeviceIdentity.local() {
-    String host;
+  PeerInfo get peer => PeerInfo(id: id, name: name, os: osCode);
+
+  static const _idKey = 'device.id';
+  static const _platform = MethodChannel('dev.hyperlane/platform');
+
+  static String get _osCode => Platform.isWindows
+      ? 'WIN'
+      : Platform.isAndroid
+          ? 'AND'
+          : Platform.isLinux
+              ? 'LNX'
+              : Platform.isMacOS
+                  ? 'MAC'
+                  : Platform.isIOS
+                      ? 'IOS'
+                      : 'DEV';
+
+  /// Quick, synchronous guess used before [load] finishes.
+  factory DeviceIdentity.local() =>
+      DeviceIdentity(id: '', name: _hostName() ?? _fallbackName, osCode: _osCode);
+
+  /// Loads the saved id (creating one the first time) and the best name the
+  /// platform offers: the phone's own name on Android, the PC name elsewhere.
+  static Future<DeviceIdentity> load() async {
+    var id = '';
     try {
-      host = Platform.localHostname;
+      final prefs = await SharedPreferences.getInstance();
+      id = prefs.getString(_idKey) ?? '';
+      if (!isValidId(id)) {
+        id = newId();
+        await prefs.setString(_idKey, id);
+      }
     } catch (_) {
-      host = '';
+      id = newId();
     }
-    final code = Platform.isWindows
-        ? 'WIN'
-        : Platform.isAndroid
-            ? 'AND'
-            : Platform.isLinux
-                ? 'LNX'
-                : Platform.isMacOS
-                    ? 'MAC'
-                    : Platform.isIOS
-                        ? 'IOS'
-                        : 'DEV';
-    // Android usually reports "localhost", which is useless as a name.
-    final name = host.isEmpty || host == 'localhost'
-        ? (Platform.isAndroid ? 'Android device' : 'This device')
-        : host;
-    return DeviceIdentity(name: name, osCode: code);
+
+    String? name;
+    if (Platform.isAndroid) {
+      try {
+        name = await _platform.invokeMethod<String>('deviceName');
+      } catch (_) {}
+    }
+    name ??= _hostName();
+    name = (name == null || name.trim().isEmpty) ? _fallbackName : name.trim();
+    if (name.length > 48) name = name.substring(0, 48);
+    return DeviceIdentity(id: id, name: name, osCode: _osCode);
+  }
+
+  static String get _fallbackName =>
+      Platform.isAndroid ? 'Android device' : 'This device';
+
+  static String? _hostName() {
+    try {
+      final h = Platform.localHostname;
+      return h.isEmpty || h == 'localhost' ? null : h;
+    } catch (_) {
+      return null;
+    }
   }
 }

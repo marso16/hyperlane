@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/device_identity.dart';
+import '../../services/lan_service.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import '../widgets/lane_h_mark.dart';
 import '../widgets/markers.dart';
 import 'exit_screen.dart';
 import 'logbook_screen.dart';
@@ -22,11 +23,13 @@ class HomeShell extends StatefulWidget {
     required this.themeMode,
     required this.onThemeMode,
     required this.updates,
+    required this.lan,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
   final UpdateController updates;
+  final LanService lan;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -36,15 +39,14 @@ class _HomeShellState extends State<HomeShell> {
   static const _tabs = ['On-ramp', 'Exit', 'Logbook', 'Settings'];
   static const _settingsTab = 3;
 
-  final _identity = DeviceIdentity.local();
   int _index = 0;
 
   Widget _screen() => switch (_index) {
-        0 => const OnRampScreen(),
-        1 => ExitScreen(identity: _identity),
+        0 => OnRampScreen(lan: widget.lan),
+        1 => ExitScreen(lan: widget.lan),
         2 => const LogbookScreen(),
         _ => SettingsScreen(
-            identity: _identity,
+            lan: widget.lan,
             themeMode: widget.themeMode,
             onThemeMode: widget.onThemeMode,
             updates: widget.updates,
@@ -115,20 +117,8 @@ class _Wordmark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Three short slanted bars: the Hyperlane mark (lanes in motion).
-        for (var i = 0; i < 3; i++)
-          Padding(
-            padding: const EdgeInsets.only(right: 3),
-            child: Transform(
-              transform: Matrix4.skewX(-0.35),
-              child: Container(
-                width: 5,
-                height: 18,
-                color: p.accent.withValues(alpha: 1.0 - i * 0.3),
-              ),
-            ),
-          ),
-        const SizedBox(width: 8),
+        const LaneHMark(size: 26),
+        const SizedBox(width: 10),
         Flexible(
           child: FittedBox(
             fit: BoxFit.scaleDown,

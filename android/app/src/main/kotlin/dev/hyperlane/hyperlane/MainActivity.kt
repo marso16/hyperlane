@@ -1,7 +1,9 @@
 package dev.hyperlane.hyperlane
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -11,8 +13,45 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private var multicastLock: WifiManager.MulticastLock? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/platform")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // The name the user gave the phone (Settings > About), else the model.
+                    "deviceName" -> {
+                        val name = try {
+                            Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        result.success(if (name.isNullOrBlank()) Build.MODEL else name)
+                    }
+
+                    // Many phones drop multicast packets unless an app holds this lock.
+                    "acquireMulticastLock" -> {
+                        if (multicastLock == null) {
+                            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                            multicastLock = wifi.createMulticastLock("hyperlane-discovery").apply {
+                                setReferenceCounted(false)
+                                acquire()
+                            }
+                        }
+                        result.success(null)
+                    }
+
+                    "releaseMulticastLock" -> {
+                        multicastLock?.release()
+                        multicastLock = null
+                        result.success(null)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/updater")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -64,5 +103,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        multicastLock?.release()
+        multicastLock = null
+        super.onDestroy()
     }
 }

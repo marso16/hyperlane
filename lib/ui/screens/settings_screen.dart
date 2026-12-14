@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/device_identity.dart';
+import '../../services/lan_service.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
@@ -12,32 +12,39 @@ import 'updates_section.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
-    required this.identity,
+    required this.lan,
     required this.themeMode,
     required this.onThemeMode,
     required this.updates,
   });
 
-  final DeviceIdentity identity;
+  final LanService lan;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
   final UpdateController updates;
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: lan,
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     return ScreenFrame(
       title: 'Settings',
       caption: 'Tune the lane.',
       children: [
         const SectionMarker('Device'),
         const SizedBox(height: 12),
-        _Row(label: 'Name', value: identity.name),
+        _Row(label: 'Name', value: lan.identity.name),
         _Row(label: 'Save to', value: 'Downloads/Hyperlane'),
         const SizedBox(height: 28),
         const SectionMarker('Transfer'),
         const SizedBox(height: 12),
         const _Row(label: 'Parallel lanes', value: '4', mono: true),
-        const _Row(label: 'Port', value: '53318', mono: true),
+        _Row(label: 'Port', value: '${lan.port}', mono: true),
         const SizedBox(height: 28),
         const SectionMarker('Look'),
         const SizedBox(height: 12),

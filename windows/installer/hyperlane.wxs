@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Hyperlane Windows installer (WiX Toolset v5).
+
+  Per-user: installs to %LocalAppData%\Programs\Hyperlane with no admin
+  prompt, so the in-app updater can run later versions of this .msi without
+  elevation. Built by CI:
+
+    wix build windows/installer/hyperlane.wxs -arch x64 -ext WixToolset.UI.wixext
+      -d Version=0.3.0 -d AppDir=<full path to build\windows\x64\runner\Release>
+      -o hyperlane-windows-x64.msi
+
+  NEVER change the UpgradeCode: Windows uses it to recognize older versions
+  and replace them.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Hyperlane"
+           Manufacturer="Hyperlane"
+           Version="$(var.Version)"
+           UpgradeCode="A3A95E07-F271-49F7-A48F-361E4590DEF0"
+           Scope="perUser"
+           Compressed="yes"
+           Language="1033">
+
+    <SummaryInformation Description="Hyperlane: super-fast file transfer over your local network" />
+
+    <!-- Installing a newer version replaces the old one and keeps the
+         features the user picked (such as the desktop shortcut). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Hyperlane is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="HyperlaneIcon" SourceFile="$(sys.SOURCEFILEDIR)..\runner\resources\app_icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="HyperlaneIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/marso16/hyperlane" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Hyperlane" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Everything Flutter built: hyperlane.exe, its DLLs and the data folder. -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.AppDir)\**" />
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+    <Component Id="StartMenuShortcut">
+      <Shortcut Id="StartMenuShortcut"
+                Name="Hyperlane"
+                Description="Super-fast file transfer over your local network"
+                Target="[INSTALLFOLDER]hyperlane.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="HyperlaneIcon" />
+      <!-- Per-user components need a registry value as their key path. -->
+      <RegistryValue Root="HKCU" Key="Software\Hyperlane" Name="StartMenuShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+    </Component>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+    <Component Id="DesktopShortcut">
+      <Shortcut Id="DesktopShortcut"
+                Name="Hyperlane"
+                Description="Super-fast file transfer over your local network"
+                Target="[INSTALLFOLDER]hyperlane.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="HyperlaneIcon" />
+      <RegistryValue Root="HKCU" Key="Software\Hyperlane" Name="DesktopShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Hyperlane" Level="1" AllowAbsent="no" AllowAdvertise="no"
+             Description="The Hyperlane app and its Start menu entry." Display="expand">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <!-- Shown in the "Custom Setup" step; on by default, untick to skip. -->
+      <Feature Id="Desktop" Title="Desktop shortcut" Level="1" AllowAdvertise="no"
+               Description="Put a Hyperlane shortcut on your desktop.">
+        <ComponentRef Id="DesktopShortcut" />
+      </Feature>
+    </Feature>
+
+    <!-- "Open Hyperlane" tick box on the last page of the setup. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Hyperlane" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchHyperlane"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]hyperlane.exe&quot;"
+                  Return="asyncNoWait"
+                  Impersonate="yes" />
+
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchHyperlane"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)license.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(sys.SOURCEFILEDIR)banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(sys.SOURCEFILEDIR)dialog.bmp" />
+  </Package>
+</Wix>

@@ -90,6 +90,15 @@ class TransferServer {
       switch (hello['t']) {
         case 'offer':
           await _handleOffer(socket, reader, hello);
+        case 'ping':
+          // Connect-by-IP check: answer who we are, then hang up.
+          socket.add(encodeJsonFrame({
+            't': 'pong',
+            'v': Hl.protocolVersion,
+            'from': me.toJson(),
+          }));
+          await socket.flush();
+          socket.destroy();
         case 'data':
           final session = _sessions[hello['sid']];
           if (session == null) throw const ProtocolException('unknown session');
