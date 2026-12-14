@@ -1,23 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/device_identity.dart';
+import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/markers.dart';
 import '../widgets/screen_frame.dart';
+import 'updates_section.dart';
 
-/// Settings. M0 shows the values that will become editable in M3.
+/// Settings. Device and transfer values become editable in M3.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     required this.identity,
     required this.themeMode,
     required this.onThemeMode,
+    required this.updates,
   });
 
   final DeviceIdentity identity;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
+  final UpdateController updates;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +42,10 @@ class SettingsScreen extends StatelessWidget {
         const SectionMarker('Look'),
         const SizedBox(height: 12),
         _ThemeSwitch(value: themeMode, onChanged: onThemeMode),
+        const SizedBox(height: 28),
+        const SectionMarker('Updates'),
+        const SizedBox(height: 12),
+        UpdatesSection(controller: updates),
       ],
     );
   }

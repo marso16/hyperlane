@@ -1,0 +1,308 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+
+import 'byte_reader.dart';
+import 'errors.dart';
+import 'planner.dart';
+import 'protocol.dart';
+import 'xxh64.dart';
+
+/// A local file to send, and the relative path the receiver should use.
+class SendItem {
+  const SendItem({
+    required this.path,
+    required this.relativePath,
+    required this.size,
+  });
+
+  final String path;
+  final String relativePath;
+  final int size;
+
+  static Future<SendItem> fromFile(String path, {String? relativePath}) async {
+    return SendItem(
+      path: path,
+      relativePath: relativePath ?? p.basename(path),
+      size: await File(path).length(),
+    );
+  }
+}
+
+class SendResult {
+  const SendResult({required this.bytes, required this.elapsed});
+  final int bytes;
+  final Duration elapsed;
+}
+
+/// Sends a set of files to one receiver.
+///
+/// Flow: open the control connection and send the offer, wait for the
+/// receiver to accept, then run [streams] data connections that each pull
+/// jobs from a shared queue until it is empty, and finally wait for `done`.
+class SendTask {
+  SendTask({
+    required this.host,
+    required this.port,
+    required this.items,
+    required this.me,
+    this.streams = Hl.defaultStreams,
+    this.chunkSize = Hl.chunkSize,
+    this.onAccepted,
+    this.onProgress,
+  }) : total = items.fold(0, (s, i) => s + i.size);
+
+  final InternetAddress host;
+  final int port;
+  final List<SendItem> items;
+  final PeerInfo me;
+  final int streams;
+  final int chunkSize;
+  final int total;
+
+  /// The receiver accepted; data is about to flow.
+  final void Function()? onAccepted;
+
+  /// Running count of bytes the receiver has verified and saved.
+  final void Function(int sent, int total)? onProgress;
+
+  final String sessionId = newId();
+
+  /// Test hook: job ids whose first attempt is sent with a wrong checksum, to
+  /// exercise the retry path.
+  final Set<int> debugCorruptOnce = {};
+
+  final _sockets = <Socket>{};
+  Socket? _control;
+  int _sent = 0;
+  bool _cancelled = false;
+  Map<String, Object?>? _remoteEnd;
+
+  int get sent => _sent;
+
+  /// Stops the transfer. [run] then throws [TransferCancelled].
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    try {
+      _control?.add(encodeJsonFrame({'t': 'cancel', 'why': 'Cancelled by sender'}));
+    } catch (_) {}
+    for (final s in _sockets) {
+      s.destroy();
+    }
+    Future<void>.delayed(const Duration(milliseconds: 200), () => _control?.destroy());
+  }
+
+  Future<SendResult> run() async {
+    final clock = Stopwatch()..start();
+    final control = await _connect();
+    _control = control;
+    control.setOption(SocketOption.tcpNoDelay, true);
+    final reader = ByteReader(control);
+
+    try {
+      control.add(encodeJsonFrame({
+        't': 'offer',
+        'v': Hl.protocolVersion,
+        'sid': sessionId,
+        'from': me.toJson(),
+        'files': [
+          for (final i in items) OfferFile(path: i.relativePath, size: i.size).toJson(),
+        ],
+      }));
+      await control.flush();
+
+      final reply = await readJsonFrame(reader);
+      switch (reply['t']) {
+        case 'accept':
+          break;
+        case 'decline':
+          throw const OfferDeclined();
+        default:
+          throw TransferFailed(_why(reply, 'The receiver refused the transfer.'));
+      }
+      onAccepted?.call();
+
+      // Whatever the receiver says next ends the session: `done`, `cancel` or
+      // `error`. Watch for it while the data flows.
+      final end = readJsonFrame(reader).then<Map<String, Object?>>(
+        (m) => _remoteEnd = m,
+        onError: (Object _) => _remoteEnd = const {'t': 'closed'},
+      );
+      unawaited(end.then((m) {
+        if (m['t'] != 'done') {
+          for (final s in _sockets) {
+            s.destroy();
+          }
+        }
+      }));
+
+      final jobs = planJobs(items.map((i) => i.size).toList(), chunkSize: chunkSize);
+      final queue = ListQueue<Job>.of(jobs);
+      final lanes = math.min(streams, jobs.length);
+      if (lanes > 0) {
+        await Future.wait(
+          [for (var i = 0; i < lanes; i++) _lane(queue)],
+          eagerError: true,
+        );
+      }
+
+      final last = await end.timeout(const Duration(seconds: 60));
+      if (last['t'] != 'done') throw _remoteStop(last);
+      clock.stop();
+      return SendResult(bytes: _sent, elapsed: clock.elapsed);
+    } on OfferDeclined {
+      rethrow;
+    } catch (e) {
+      if (_cancelled) throw const TransferCancelled('Cancelled.');
+      final remote = _remoteEnd;
+      if (remote != null && remote['t'] != 'done') throw _remoteStop(remote);
+      try {
+        control.add(encodeJsonFrame({'t': 'cancel', 'why': 'Sender error'}));
+        await control.flush();
+      } catch (_) {}
+      if (e is TransferFailed || e is TransferCancelled) rethrow;
+      throw TransferFailed('Send failed: $e');
+    } finally {
+      for (final s in _sockets) {
+        s.destroy();
+      }
+      control.destroy();
+      await reader.cancel();
+    }
+  }
+
+  Future<Socket> _connect() async {
+    if (_cancelled) throw const TransferCancelled('Cancelled.');
+    final s = await Socket.connect(host, port, timeout: const Duration(seconds: 8));
+    if (_cancelled) {
+      s.destroy();
+      throw const TransferCancelled('Cancelled.');
+    }
+    return s;
+  }
+
+  /// One data connection: takes jobs until the queue is empty.
+  ///
+  /// Double-buffered: while one chunk is on the wire waiting for its ack, the
+  /// next one is already being read from disk and hashed, so disk and network
+  /// work overlap instead of taking turns.
+  Future<void> _lane(ListQueue<Job> queue) async {
+    final socket = await _connect();
+    _sockets.add(socket);
+    final reader = ByteReader(socket, highWater: 64 * 1024);
+    final files = _FileReader(items);
+    var buf = Uint8List(0);
+    var spare = Uint8List(0);
+
+    // Reads [job] into [into] (growing it if needed) and returns the buffer
+    // actually used plus the checksum.
+    Future<(Uint8List, int)> load(Job job, Uint8List into) async {
+      final b = into.length < job.length ? Uint8List(job.length) : into;
+      await files.read(job, b);
+      return (b, Xxh64.hash(b, 0, job.length));
+    }
+
+    Job? take() => queue.isEmpty ? null : queue.removeFirst();
+
+    Future<(Uint8List, int)>? pending;
+    try {
+      socket.add(encodeJsonFrame({'t': 'data', 'v': Hl.protocolVersion, 'sid': sessionId}));
+      var next = take();
+      if (next != null) pending = load(next, buf);
+      while (next != null) {
+        if (_cancelled) throw const TransferCancelled('Cancelled.');
+        final job = next;
+        final (loaded, hash) = await pending!;
+        buf = loaded;
+
+        // Start on the following chunk before this one goes out.
+        next = take();
+        pending = next == null ? null : load(next, spare);
+
+        for (var attempt = 1;; attempt++) {
+          final sentHash = debugCorruptOnce.remove(job.id) ? hash ^ 1 : hash;
+          socket.add(encodeChunkHeader(job, sentHash));
+          socket.add(Uint8List.sublistView(buf, 0, job.length));
+          await socket.flush();
+
+          final h = await readFrameHeader(reader);
+          if (h.type != FrameType.ack) throw const ProtocolException('expected ack');
+          final (id, status) = await readAckBody(reader, h.length);
+          if (id != job.id) throw const ProtocolException('ack for the wrong chunk');
+          if (status == AckStatus.ok) break;
+          if (attempt >= 3) {
+            throw const TransferFailed('A chunk kept arriving corrupted. Check the network.');
+          }
+        }
+        _sent += job.length;
+        onProgress?.call(_sent, total);
+
+        // This buffer is free again; the prefetch used the other one.
+        final t = spare;
+        spare = buf;
+        buf = t;
+      }
+    } finally {
+      // A prefetch may still be running if we are bailing out early.
+      if (pending != null) await pending.then((_) {}, onError: (Object _) {});
+      await files.close();
+      _sockets.remove(socket);
+      socket.destroy();
+      await reader.cancel();
+    }
+  }
+
+  static String _why(Map<String, Object?> m, String fallback) {
+    final w = m['why'];
+    return w is String && w.isNotEmpty ? w : fallback;
+  }
+
+  static Exception _remoteStop(Map<String, Object?> m) => switch (m['t']) {
+        'cancel' => TransferCancelled(_why(m, 'The receiver cancelled the transfer.')),
+        'error' => TransferFailed(_why(m, 'The receiver reported an error.')),
+        _ => const TransferFailed('The receiver disconnected.'),
+      };
+}
+
+/// Reads job data from disk, keeping the last file open because consecutive
+/// slices of a big file usually come one after another.
+class _FileReader {
+  _FileReader(this.items);
+
+  final List<SendItem> items;
+  int _openIndex = -1;
+  RandomAccessFile? _raf;
+
+  Future<void> read(Job job, Uint8List buf) async {
+    var o = 0;
+    for (final s in job.segments) {
+      if (s.fileIndex != _openIndex) {
+        await _raf?.close();
+        _raf = await File(items[s.fileIndex].path).open();
+        _openIndex = s.fileIndex;
+      }
+      final raf = _raf!;
+      await raf.setPosition(s.offset);
+      var got = 0;
+      while (got < s.length) {
+        final n = await raf.readInto(buf, o + got, o + s.length);
+        if (n == 0) {
+          throw TransferFailed('${items[s.fileIndex].relativePath} changed while sending.');
+        }
+        got += n;
+      }
+      o += s.length;
+    }
+  }
+
+  Future<void> close() async {
+    await _raf?.close();
+    _raf = null;
+    _openIndex = -1;
+  }
+}

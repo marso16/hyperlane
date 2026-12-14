@@ -63,7 +63,25 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
-      - run: flutter build apk --release --split-per-abi
+      # Version shown in the app: the tag (v0.2.0 -> 0.2.0) on release builds,
+      # pubspec.yaml otherwise. The build number must grow with every build so
+      # Android accepts updates, so it comes from the run counter.
+      - name: Work out version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Building version $name (build ${{ github.run_number }})"
+
+      - run: >-
+          flutter build apk --release --split-per-abi
+          --build-name=${{ steps.ver.outputs.name }}
+          --build-number=${{ github.run_number }}
 
       - name: Rename APKs
         run: |
@@ -91,7 +109,25 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release
+      # Version shown in the app: the tag (v0.2.0 -> 0.2.0) on release builds,
+      # pubspec.yaml otherwise. The build number must grow with every build so
+      # Android accepts updates, so it comes from the run counter.
+      - name: Work out version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Building version $name (build ${{ github.run_number }})"
+
+      - run: >-
+          flutter build windows --release
+          --build-name=${{ steps.ver.outputs.name }}
+          --build-number=${{ github.run_number }}
 
       - name: Zip the app folder
         shell: pwsh
@@ -121,3 +157,5 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          # 0.x versions and tags like v1.0.0-beta.1 are early builds.
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}

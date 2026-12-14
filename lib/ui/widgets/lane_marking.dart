@@ -140,3 +140,33 @@ class _DashPainter extends CustomPainter {
   bool shouldRepaint(_DashPainter old) =>
       old.color != color || old.offset != offset;
 }
+
+/// A flat progress bar: a dashed lane that fills with solid paint.
+class LaneProgress extends StatelessWidget {
+  const LaneProgress({super.key, required this.value, this.height = 6, this.color});
+
+  /// 0..1
+  final double value;
+  final double height;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(painter: _DashPainter(color: p.line, offset: 0)),
+          FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: value.clamp(0.0, 1.0),
+            child: ColoredBox(color: color ?? p.accent),
+          ),
+        ],
+      ),
+    );
+  }
+}

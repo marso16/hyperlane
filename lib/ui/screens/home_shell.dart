@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/device_identity.dart';
+import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/markers.dart';
@@ -8,6 +9,7 @@ import 'exit_screen.dart';
 import 'logbook_screen.dart';
 import 'onramp_screen.dart';
 import 'settings_screen.dart';
+import 'updates_section.dart';
 
 /// Top-level navigation, styled like numbered highway exits.
 ///
@@ -19,10 +21,12 @@ class HomeShell extends StatefulWidget {
     super.key,
     required this.themeMode,
     required this.onThemeMode,
+    required this.updates,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
+  final UpdateController updates;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -30,6 +34,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const _tabs = ['On-ramp', 'Exit', 'Logbook', 'Settings'];
+  static const _settingsTab = 3;
 
   final _identity = DeviceIdentity.local();
   int _index = 0;
@@ -42,6 +47,7 @@ class _HomeShellState extends State<HomeShell> {
             identity: _identity,
             themeMode: widget.themeMode,
             onThemeMode: widget.onThemeMode,
+            updates: widget.updates,
           ),
       };
 
@@ -50,7 +56,7 @@ class _HomeShellState extends State<HomeShell> {
     final p = HlPalette.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 720;
 
-    final body = AnimatedSwitcher(
+    final screen = AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
       switchInCurve: Curves.easeOut,
       transitionBuilder: (child, anim) => FadeTransition(
@@ -62,6 +68,15 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
       child: KeyedSubtree(key: ValueKey(_index), child: _screen()),
+    );
+    final body = Column(
+      children: [
+        UpdateBanner(
+          controller: widget.updates,
+          onOpen: () => setState(() => _index = _settingsTab),
+        ),
+        Expanded(child: screen),
+      ],
     );
 
     if (wide) {
