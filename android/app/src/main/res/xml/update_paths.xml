@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Folders the updater may share with the system installer. -->
+<!-- Folders this app may share with other apps through its FileProvider:
+     downloaded updates (for the system installer) and received files (for
+     "Open"). -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <external-path name="received" path="Download/" />
+    <external-files-path name="received_private" path="." />
 </paths>

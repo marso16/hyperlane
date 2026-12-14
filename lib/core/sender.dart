@@ -54,6 +54,7 @@ class SendTask {
     this.chunkSize = Hl.chunkSize,
     this.onAccepted,
     this.onProgress,
+    this.onChunk,
   }) : total = items.fold(0, (s, i) => s + i.size);
 
   final InternetAddress host;
@@ -69,6 +70,9 @@ class SendTask {
 
   /// Running count of bytes the receiver has verified and saved.
   final void Function(int sent, int total)? onProgress;
+
+  /// The file ranges of each chunk the receiver has confirmed.
+  final void Function(List<Segment> segments)? onChunk;
 
   final String sessionId = newId();
 
@@ -241,6 +245,7 @@ class SendTask {
         }
         _sent += job.length;
         onProgress?.call(_sent, total);
+        onChunk?.call(job.segments);
 
         // This buffer is free again; the prefetch used the other one.
         final t = spare;

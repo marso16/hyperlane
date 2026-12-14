@@ -7,19 +7,21 @@ import 'package:flutter/services.dart';
 import '../core/discovery.dart';
 import '../core/ping.dart';
 import '../core/protocol.dart';
-import '../core/receiver.dart';
+import '../engine/transfer_engine.dart';
 import 'device_identity.dart';
 
 enum LanStatus { starting, online, failed }
 
-/// Keeps this device visible on the LAN while the app is open: runs the
-/// transfer server (which also answers "Connect by IP" pings) and discovery.
-///
-/// M2 declines incoming transfers; M3 adds the accept dialog and progress.
+/// Keeps this device visible on the LAN while the app is open: starts the
+/// transfer engine's server (which also answers "Connect by IP" pings) and
+/// runs discovery.
 class LanService extends ChangeNotifier {
-  LanService();
+  LanService({EngineLink? engine}) : engine = engine ?? TransferEngine();
 
   static const _platform = MethodChannel('dev.hyperlane/platform');
+
+  /// Runs every transfer, in a background isolate.
+  final EngineLink engine;
 
   LanStatus status = LanStatus.starting;
   String? error;
@@ -28,13 +30,15 @@ class LanService extends ChangeNotifier {
   List<InternetAddress> addresses = const [];
   int port = Hl.transferPort;
 
-  TransferServer? _server;
   Discovery? _discovery;
   StreamSubscription<List<DiscoveredDevice>>? _sub;
   Timer? _addressTimer;
+  bool _disposed = false;
 
-  Future<void> start() async {
-    identity = await DeviceIdentity.load();
+  /// [name] is the name chosen in Settings, if any.
+  Future<void> start({String? name}) async {
+    identity = await DeviceIdentity.load(chosen: name);
+    if (_disposed) return;
     notifyListeners();
     if (Platform.isAndroid) {
       try {
@@ -43,19 +47,7 @@ class LanService extends ChangeNotifier {
     }
 
     try {
-      final server = TransferServer(
-        me: identity.peer,
-        onOffer: (_) async => const ReceiveDecision.decline(),
-      );
-      try {
-        port = await server.start(port: Hl.transferPort);
-      } on SocketException {
-        // Another app (or a second Hyperlane) holds the usual port: take any
-        // free one. Discovery announces the real port, so peers still connect.
-        port = await server.start(port: 0);
-      }
-      _server = server;
-
+      port = await engine.startServer(identity.peer, Hl.transferPort);
       final discovery = Discovery(me: identity.peer, transferPort: port);
       _sub = discovery.changes.listen((list) {
         devices = list;
@@ -68,9 +60,23 @@ class LanService extends ChangeNotifier {
       status = LanStatus.failed;
       error = 'Could not open the network connection: $e';
     }
+    if (_disposed) return;
     await _refreshAddresses();
     // Wi-Fi can change while the app is open.
     _addressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshAddresses());
+    notifyListeners();
+  }
+
+  /// Applies a new device name (null: back to the platform's name).
+  Future<void> rename(String? name) async {
+    final fresh = await DeviceIdentity.load(chosen: name);
+    identity = identity.id.isEmpty ? fresh : identity.withName(fresh.name);
+    engine.command(SetIdentity(identity.peer));
+    final d = _discovery;
+    if (d != null) {
+      d.me = identity.peer;
+      d.announce();
+    }
     notifyListeners();
   }
 
@@ -78,7 +84,7 @@ class LanService extends ChangeNotifier {
     final next = await localLanAddresses();
     final changed = next.length != addresses.length ||
         Iterable.generate(next.length).any((i) => next[i] != addresses[i]);
-    if (changed) {
+    if (changed && !_disposed) {
       addresses = next;
       notifyListeners();
       _discovery?.announce();
@@ -110,10 +116,11 @@ class LanService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _addressTimer?.cancel();
     _sub?.cancel();
     _discovery?.dispose();
-    _server?.stop();
+    engine.dispose();
     if (Platform.isAndroid) {
       _platform.invokeMethod('releaseMulticastLock').catchError((_) {});
     }

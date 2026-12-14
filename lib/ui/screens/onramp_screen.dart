@@ -1,24 +1,33 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../core/discovery.dart';
 import '../../services/lan_service.dart';
-import '../widgets/glyphs.dart';
+import '../../services/transfer_hub.dart';
+import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/connect_dialog.dart';
 import '../widgets/device_plate.dart';
+import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
 import '../widgets/markers.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
+import '../widgets/transit_widgets.dart';
+import 'transit_screen.dart';
 
-/// On-ramp: choose files, then choose a nearby device to send them to.
-///
-/// M2: nearby devices and Connect by IP are live. Picking files and sending
-/// arrive in M3.
+/// On-ramp: load files, then pick a nearby device to send them to.
 class OnRampScreen extends StatelessWidget {
-  const OnRampScreen({super.key, required this.lan});
+  const OnRampScreen({super.key, required this.lan, required this.hub});
 
   final LanService lan;
+  final TransferHub hub;
+
+  static const _previewRows = 6;
 
   void _say(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
@@ -26,128 +35,285 @@ class OnRampScreen extends StatelessWidget {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  Future<void> _pickFiles(BuildContext context, {bool media = false}) async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: 'Files to send',
+        type: media ? FileType.media : FileType.any,
+        // Android copies picked files into the app cache first; show it.
+        onFileLoading: (s) => hub.setLoading(s == FilePickerStatus.picking),
+      );
+      hub.setLoading(false);
+      final paths = [for (final f in picked) ?f.path];
+      if (paths.isEmpty) return;
+      final added = await hub.addFiles(paths);
+      if (added < paths.length && context.mounted) {
+        _say(context, '${paths.length - added} of them were already loaded or could not be read.');
+      }
+    } catch (e) {
+      hub.setLoading(false);
+      if (context.mounted) _say(context, 'Could not open the file picker: $e');
+    }
+  }
+
+  Future<void> _pickFolder(BuildContext context) async {
+    try {
+      final uri = await FilePicker.pickDirectory(dialogTitle: 'Folder to send');
+      if (uri == null) return;
+      final added = await hub.addFolder(uri.toFilePath());
+      if (added == 0 && context.mounted) _say(context, 'That folder has no files to send.');
+    } catch (e) {
+      if (context.mounted) _say(context, 'Could not open the folder: $e');
+    }
+  }
+
+  Future<void> _clear() async {
+    hub.clearRamp();
+    // Android keeps copies of picked files in the app cache. Drop them, unless
+    // a send is still reading them.
+    if (Platform.isAndroid && !hub.sending) {
+      try {
+        await FilePicker.clearTemporaryFiles();
+      } catch (_) {}
+    }
+  }
+
+  void _send(BuildContext context, DiscoveredDevice device) {
+    if (hub.ramp.isEmpty) {
+      _say(context, 'Load some files first, then pick ${device.info.name}.');
+      return;
+    }
+    final t = hub.send(device);
+    openTransit(context, hub, t);
+  }
+
   Future<void> _connect(BuildContext context) async {
     final device = await showConnectDialog(context, lan);
     if (device != null && context.mounted) {
-      _say(context, 'Connected to ${device.info.name}.');
+      _say(context, '${device.info.name} added to Nearby.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = HlPalette.of(context);
     return ListenableBuilder(
-      listenable: lan,
-      builder: (context, _) => ScreenFrame(
-        title: 'On-ramp',
-        caption: 'Load files, pick a device, go.',
-        children: [
-          SignPlate(
-            semanticLabel: 'Select files',
-            onPressed: () => _say(context, 'Picking files arrives in the next version.'),
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
-            chamfer: 16,
-            child: const Row(
-              children: [
-                Expanded(child: Text('SELECT FILES', style: TextStyle(fontSize: 22))),
-                GlyphIcon(Glyph.arrow, size: 26),
+      listenable: Listenable.merge([lan, hub]),
+      builder: (context, _) {
+        final p = HlPalette.of(context);
+        final ramp = hub.ramp;
+        final desktop = !Platform.isAndroid && !Platform.isIOS;
+        return ScreenFrame(
+          title: 'On-ramp',
+          caption: 'Load files, pick a device, go.',
+          children: [
+            if (hub.transfers.isNotEmpty) ...[
+              SectionMarker(
+                'In transit',
+                trailing: Text(
+                  '${hub.activeTransfers.length} ACTIVE',
+                  style: HlText.mono.copyWith(color: p.muted),
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final t in hub.transfers.take(3)) ...[
+                TransferStrip(transfer: t, onOpen: () => openTransit(context, hub, t)),
+                const SizedBox(height: 8),
               ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: SignPlate(
-                  style: PlateStyle.outline,
-                  onPressed: () => _say(context, 'Folder picking arrives in the next version.'),
-                  child: const Text('FOLDER'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SignPlate(
-                  style: PlateStyle.outline,
-                  onPressed: () => _say(context, 'Text sharing arrives in a later version.'),
-                  child: const Text('TEXT'),
-                ),
-              ),
+              const SizedBox(height: 24),
             ],
-          ),
-          const SizedBox(height: 32),
-          SectionMarker(
-            'Loaded',
-            trailing: Text('0 FILES · 0 B', style: HlText.mono.copyWith(color: p.muted)),
-          ),
-          const SizedBox(height: 12),
-          const LaneEmptyState(message: 'Nothing on the ramp yet.', lanes: 1),
-          const SizedBox(height: 32),
-          SectionMarker(
-            'Nearby',
-            trailing: Text(
-              lan.devices.isEmpty ? 'SCANNING' : '${lan.devices.length} FOUND',
-              style: HlText.mono.copyWith(color: p.muted),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (lan.status == LanStatus.failed)
-            _Warning(text: lan.error ?? 'The network is unavailable.')
-          else if (lan.devices.isEmpty)
-            Container(
-              color: p.surface,
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            SignPlate(
+              semanticLabel: 'Select files',
+              onPressed: hub.loading ? null : () => _pickFiles(context),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+              chamfer: 16,
+              child: const Row(
                 children: [
-                  const LaneTrack(lanes: 3, speed: 0.35),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Looking for Hyperlane on this network. Open it on the other '
-                    'device, on the same Wi-Fi or LAN.',
-                    style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
-                  ),
+                  Expanded(child: Text('SELECT FILES', style: TextStyle(fontSize: 22))),
+                  GlyphIcon(Glyph.plus, size: 26),
                 ],
               ),
-            )
-          else
-            for (final d in lan.devices) ...[
-              DevicePlate(
-                device: d,
-                onTap: () => _say(context, 'Sending to ${d.info.name} arrives in the next version.'),
-              ),
-              const SizedBox(height: 8),
-            ],
-          const SizedBox(height: 10),
-          SignPlate(
-            style: PlateStyle.outline,
-            onPressed: () => _connect(context),
-            child: const Row(
+            ),
+            const SizedBox(height: 10),
+            Row(
               children: [
-                Expanded(child: Text('CONNECT BY IP')),
-                GlyphIcon(Glyph.plus, size: 20),
+                Expanded(
+                  child: SignPlate(
+                    style: PlateStyle.outline,
+                    onPressed: hub.loading
+                        ? null
+                        : desktop
+                            ? () => _pickFolder(context)
+                            : () => _pickFiles(context, media: true),
+                    child: Text(desktop ? 'FOLDER' : 'GALLERY'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SignPlate(
+                    style: PlateStyle.outline,
+                    onPressed: ramp.isEmpty || hub.loading ? null : _clear,
+                    child: const Text('CLEAR'),
+                  ),
+                ),
               ],
             ),
-          ),
-        ],
-      ),
+            const SizedBox(height: 32),
+            SectionMarker(
+              'Loaded',
+              trailing: Text(
+                '${fileCount(ramp.length)} · ${formatBytes(hub.rampBytes)}',
+                style: HlText.mono.copyWith(color: p.muted),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (hub.loading)
+              Container(
+                color: p.surface,
+                padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const LaneTrack(lanes: 2, speed: 0.9),
+                    const SizedBox(height: 14),
+                    Text('Loading files.', style: TextStyle(color: p.muted, fontSize: 14)),
+                  ],
+                ),
+              )
+            else if (ramp.isEmpty)
+              const LaneEmptyState(message: 'Nothing on the ramp yet.', lanes: 1)
+            else ...[
+              for (var i = 0; i < ramp.length && i < _previewRows; i++)
+                _LoadedRow(
+                  name: ramp[i].relativePath,
+                  size: ramp[i].size,
+                  onRemove: () => hub.removeFromRamp(i),
+                ),
+              if (ramp.length > _previewRows)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'and ${ramp.length - _previewRows} more',
+                    style: TextStyle(color: p.muted, fontSize: 13),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 32),
+            SectionMarker(
+              'Nearby',
+              trailing: Text(
+                lan.devices.isEmpty ? 'SCANNING' : '${lan.devices.length} FOUND',
+                style: HlText.mono.copyWith(color: p.muted),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (lan.status == LanStatus.failed)
+              EdgeNote(text: lan.error ?? 'The network is unavailable.')
+            else if (lan.devices.isEmpty)
+              Container(
+                color: p.surface,
+                padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const LaneTrack(lanes: 3, speed: 0.35),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Looking for Hyperlane on this network. Open it on the other '
+                      'device, on the same Wi-Fi or LAN.',
+                      style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              if (ramp.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    'Tap a device to send ${fileCount(ramp.length).toLowerCase()}.',
+                    style: TextStyle(color: p.muted, fontSize: 14),
+                  ),
+                ),
+              for (final d in lan.devices) ...[
+                DevicePlate(device: d, onTap: () => _send(context, d)),
+                const SizedBox(height: 8),
+              ],
+            ],
+            const SizedBox(height: 10),
+            SignPlate(
+              style: PlateStyle.outline,
+              onPressed: () => _connect(context),
+              child: const Row(
+                children: [
+                  Expanded(child: Text('CONNECT BY IP')),
+                  GlyphIcon(Glyph.plus, size: 20),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _Warning extends StatelessWidget {
-  const _Warning({required this.text});
-  final String text;
+class _LoadedRow extends StatelessWidget {
+  const _LoadedRow({required this.name, required this.size, required this.onRemove});
+
+  final String name;
+  final int size;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final p = HlPalette.of(context);
+    final pal = HlPalette.of(context);
+    final folder = p.posix.dirname(name);
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: p.surface,
-        border: Border(left: BorderSide(color: p.error, width: 4)),
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      color: pal.surface,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  p.posix.basename(name),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: pal.text, fontSize: 14),
+                ),
+                if (folder != '.')
+                  Text(
+                    folder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HlText.mono.copyWith(color: pal.muted, fontSize: 11),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(formatBytes(size), style: HlText.mono.copyWith(color: pal.muted, fontSize: 12)),
+          Semantics(
+            button: true,
+            label: 'Remove ${p.posix.basename(name)}',
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRemove,
+                child: SizedBox(
+                  width: 40,
+                  height: 36,
+                  child: Center(child: GlyphIcon(Glyph.cross, size: 14, color: pal.muted)),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      child: Text(text, style: TextStyle(color: p.text, fontSize: 14, height: 1.4)),
     );
   }
 }

@@ -24,6 +24,12 @@ class IncomingOffer {
   final List<OfferFile> files;
   final InternetAddress address;
   final int totalBytes;
+
+  final _withdrawn = Completer<String>();
+
+  /// Completes with a reason if the sender cancels or disconnects before
+  /// this device has answered, so the accept prompt can close itself.
+  Future<String> get withdrawn => _withdrawn.future;
 }
 
 /// The local answer to an [IncomingOffer].
@@ -54,12 +60,14 @@ typedef OfferHandler = Future<ReceiveDecision> Function(IncomingOffer offer);
 class TransferServer {
   TransferServer({required this.me, required this.onOffer, this.onSession});
 
-  final PeerInfo me;
+  /// Who this device says it is. Can change while running (device renamed).
+  PeerInfo me;
 
   /// Asked for every incoming offer (usually shows the accept dialog).
   final OfferHandler onOffer;
 
-  /// Called once an offer is accepted, so the UI can follow its progress.
+  /// Called once an offer is accepted, before any file is created, so the
+  /// caller can attach progress listeners.
   final void Function(ReceiveSession session)? onSession;
 
   ServerSocket? _server;
@@ -145,7 +153,10 @@ class TransferServer {
     _sessions[sid] = session;
     try {
       unawaited(session._watchControl(reader));
-      final decision = await onOffer(offer);
+      final decision = await Future.any([
+        onOffer(offer),
+        offer.withdrawn.then((_) => const ReceiveDecision.decline()),
+      ]);
       if (session._finished) return; // sender gave up while we were deciding
       if (!decision.accepted) {
         session._finished = true;
@@ -153,8 +164,8 @@ class TransferServer {
         await socket.flush();
         return;
       }
-      await session._prepare(decision.saveDir!);
       onSession?.call(session);
+      await session._prepare(decision.saveDir!);
       socket.add(encodeJsonFrame({'t': 'accept'}));
       await socket.flush();
       await session._checkComplete();
@@ -191,6 +202,9 @@ class ReceiveSession {
 
   /// Called with the running byte count after each verified chunk.
   void Function(int received)? onProgress;
+
+  /// Called with the file ranges of each verified, written chunk.
+  void Function(List<Segment> segments)? onChunk;
 
   int get received => _received;
   int get total => offer.totalBytes;
@@ -259,6 +273,7 @@ class ReceiveSession {
           }
           _received += ch.dataLength;
           onProgress?.call(_received);
+          onChunk?.call(ch.segments);
         }
         socket.add(encodeAck(ch.jobId, AckStatus.ok));
         await _checkComplete();
@@ -294,6 +309,7 @@ class ReceiveSession {
   void _abort(String reason, {bool notifySender = false, bool failed = true}) {
     if (_finished) return;
     _finished = true;
+    if (!offer._withdrawn.isCompleted) offer._withdrawn.complete(reason);
     if (notifySender) {
       try {
         _control.add(encodeJsonFrame({'t': 'cancel', 'why': reason}));

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
@@ -169,4 +171,137 @@ class LaneProgress extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The parallel data streams of a transfer, one lane each.
+///
+/// Solid paint fills each lane up to [progress]; the rest of the lane is
+/// dashed, and the dashes scroll at a pace that follows [speed], so a fast
+/// transfer visibly moves faster. Lanes are slightly staggered so they read
+/// as separate streams, and all meet at the end.
+class TransitLanes extends StatefulWidget {
+  const TransitLanes({
+    super.key,
+    required this.lanes,
+    required this.progress,
+    required this.speed,
+    this.color,
+    this.laneHeight = 8,
+    this.gap = 10,
+  });
+
+  final int lanes;
+
+  /// 0..1
+  final double progress;
+
+  /// Bytes per second; 0 when idle.
+  final double speed;
+
+  /// Fill color; defaults to the accent.
+  final Color? color;
+  final double laneHeight;
+  final double gap;
+
+  @override
+  State<TransitLanes> createState() => _TransitLanesState();
+}
+
+class _TransitLanesState extends State<TransitLanes> with SingleTickerProviderStateMixin {
+  late final AnimationController _clock = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 1),
+  )..repeat();
+
+  double _phase = 0;
+  Duration _last = Duration.zero;
+
+  /// Dash periods per second: about 0.15 when idle, up to 3 at full speed.
+  double get _pace {
+    final mb = widget.speed / 1e6;
+    if (mb <= 0) return 0.15;
+    return (0.4 + math.log(mb + 1) / math.ln10 * 1.1).clamp(0.15, 3.0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _clock.addListener(() {
+      final now = _clock.lastElapsedDuration ?? Duration.zero;
+      final dt = (now - _last).inMicroseconds / 1e6;
+      _last = now;
+      if (dt > 0 && dt < 0.5) setState(() => _phase = (_phase + dt * _pace) % 1.0);
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    final fill = widget.color ?? p.accent;
+    final n = math.max(1, widget.lanes);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < n; i++) ...[
+          if (i > 0) SizedBox(height: widget.gap),
+          SizedBox(
+            height: widget.laneHeight,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _LanePainter(
+                // Each lane leads or trails a little, but all reach the end.
+                fill: _stagger(widget.progress, i, n),
+                fillColor: fill,
+                dashColor: p.line,
+                offset: (_phase + i * 0.37) % 1.0,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  static double _stagger(double v, int i, int n) {
+    if (v <= 0 || v >= 1 || n == 1) return v.clamp(0.0, 1.0);
+    final spread = 0.04 * (i - (n - 1) / 2);
+    return (v + spread * math.sin(v * math.pi)).clamp(0.0, 1.0);
+  }
+}
+
+class _LanePainter extends CustomPainter {
+  _LanePainter({
+    required this.fill,
+    required this.fillColor,
+    required this.dashColor,
+    required this.offset,
+  });
+
+  final double fill;
+  final Color fillColor;
+  final Color dashColor;
+  final double offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final split = size.width * fill;
+    canvas.drawRect(Rect.fromLTWH(0, 0, split, size.height), Paint()..color = fillColor);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(split, 0, size.width, size.height));
+    _DashPainter(color: dashColor, offset: offset).paint(canvas, size);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LanePainter old) =>
+      old.fill != fill ||
+      old.offset != offset ||
+      old.fillColor != fillColor ||
+      old.dashColor != dashColor;
 }

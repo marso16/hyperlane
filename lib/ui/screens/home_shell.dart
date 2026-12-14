@@ -1,15 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/lan_service.dart';
+import '../../services/transfer_hub.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/lane_h_mark.dart';
 import '../widgets/markers.dart';
+import '../widgets/offer_dialog.dart';
 import 'exit_screen.dart';
 import 'logbook_screen.dart';
 import 'onramp_screen.dart';
 import 'settings_screen.dart';
+import 'transit_screen.dart';
 import 'updates_section.dart';
 
 /// Top-level navigation, styled like numbered highway exits.
@@ -18,18 +20,10 @@ import 'updates_section.dart';
 /// bottom bar. Neither uses pill indicators or round icon buttons: the active
 /// tab is marked with an amber lane bar.
 class HomeShell extends StatefulWidget {
-  const HomeShell({
-    super.key,
-    required this.themeMode,
-    required this.onThemeMode,
-    required this.updates,
-    required this.lan,
-  });
+  const HomeShell({super.key, required this.hub, required this.updates});
 
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode> onThemeMode;
+  final TransferHub hub;
   final UpdateController updates;
-  final LanService lan;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -41,17 +35,49 @@ class _HomeShellState extends State<HomeShell> {
 
   int _index = 0;
 
-  Widget _screen() => switch (_index) {
-        0 => OnRampScreen(lan: widget.lan),
-        1 => ExitScreen(lan: widget.lan),
-        2 => const LogbookScreen(),
-        _ => SettingsScreen(
-            lan: widget.lan,
-            themeMode: widget.themeMode,
-            onThemeMode: widget.onThemeMode,
-            updates: widget.updates,
-          ),
-      };
+  /// Offers already shown, so each one is asked about once.
+  final _asked = <String>{};
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.hub.addListener(_onHub);
+  }
+
+  @override
+  void dispose() {
+    widget.hub.removeListener(_onHub);
+    super.dispose();
+  }
+
+  /// Puts the accept prompt over whatever screen is open when files arrive,
+  /// one offer at a time.
+  void _onHub() {
+    if (_asking) return;
+    final next = widget.hub.offers.where((o) => !_asked.contains(o.id)).firstOrNull;
+    if (next == null) return;
+    _asked.add(next.id);
+    _asking = true;
+    // Not during the hub's notification: the dialog needs a fresh frame.
+    Future.microtask(() async {
+      if (!mounted) return;
+      final t = await showOfferDialog(context, widget.hub, next);
+      _asking = false;
+      if (t != null && mounted) await openTransit(context, widget.hub, t);
+      _onHub();
+    });
+  }
+
+  Widget _screen() {
+    final hub = widget.hub;
+    return switch (_index) {
+      0 => OnRampScreen(lan: hub.lan, hub: hub),
+      1 => ExitScreen(lan: hub.lan, hub: hub),
+      2 => LogbookScreen(logbook: hub.logbook),
+      _ => SettingsScreen(lan: hub.lan, settings: hub.settings, updates: widget.updates),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {

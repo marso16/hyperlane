@@ -1,23 +1,35 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/lan_service.dart';
+import '../../services/transfer_hub.dart';
+import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
+import '../widgets/offer_dialog.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
+import '../widgets/transit_widgets.dart';
+import 'transit_screen.dart';
 
 /// Exit: where incoming transfers leave the lane. Shows how other devices
 /// can find this one.
 class ExitScreen extends StatelessWidget {
-  const ExitScreen({super.key, required this.lan});
+  const ExitScreen({super.key, required this.lan, required this.hub});
 
   final LanService lan;
+  final TransferHub hub;
+
+  Future<void> _answer(BuildContext context, PendingOffer offer) async {
+    final t = await showOfferDialog(context, hub, offer);
+    if (t != null && context.mounted) await openTransit(context, hub, t);
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: lan,
+      listenable: Listenable.merge([lan, hub]),
       builder: (context, _) {
         final p = HlPalette.of(context);
         final id = lan.identity;
@@ -90,11 +102,66 @@ class ExitScreen extends StatelessWidget {
             const SizedBox(height: 28),
             const SectionMarker('Incoming'),
             const SizedBox(height: 12),
-            const LaneEmptyState(message: 'Receiving files arrives in the next version.'),
+            ..._incoming(context, p),
           ],
         );
       },
     );
+  }
+
+  List<Widget> _incoming(BuildContext context, HlPalette p) {
+    final receiving = hub.transfers.where((t) => !t.sending).toList();
+    if (hub.offers.isEmpty && receiving.isEmpty) {
+      return const [LaneEmptyState(message: 'Nothing incoming. Files sent here show up first.')];
+    }
+    return [
+      for (final o in hub.offers) ...[
+        SignPlate(
+          onPressed: () => _answer(context, o),
+          semanticLabel: 'Answer ${o.from.name}',
+          chamfer: 10,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: p.onAccent, width: 1.5),
+                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+                ),
+                child: Text(o.from.os, style: HlText.marker.copyWith(fontSize: 11.5, letterSpacing: 0.8)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      o.from.name.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HlText.plate.copyWith(fontSize: 17),
+                    ),
+                    Text(
+                      '${fileCount(o.files.length)} · ${formatBytes(o.totalBytes)} · WAITING FOR YOU',
+                      style: HlText.mono.copyWith(fontSize: 12, color: p.onAccent),
+                    ),
+                  ],
+                ),
+              ),
+              const GlyphIcon(Glyph.arrow, size: 20),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+      for (final t in receiving) ...[
+        TransferStrip(transfer: t, onOpen: () => openTransit(context, hub, t)),
+        const SizedBox(height: 8),
+      ],
+    ];
   }
 }
 

@@ -1,55 +1,72 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'services/lan_service.dart';
+import 'services/logbook.dart';
+import 'services/settings_store.dart';
+import 'services/transfer_hub.dart';
 import 'ui/screens/home_shell.dart';
-import 'update/update_controller.dart';
 import 'ui/theme/palette.dart';
 import 'ui/theme/theme.dart';
+import 'update/update_controller.dart';
 
 class HyperlaneApp extends StatefulWidget {
-  const HyperlaneApp({super.key, this.updates, this.lan});
+  const HyperlaneApp({super.key, this.updates, this.hub});
 
-  /// Injectable for tests; the app creates its own otherwise.
+  /// Injectable for tests; the app creates its own otherwise. An injected
+  /// [hub] brings its own LAN service, settings and logbook, which the app
+  /// then neither starts nor disposes.
   final UpdateController? updates;
-  final LanService? lan;
+  final TransferHub? hub;
 
   @override
   State<HyperlaneApp> createState() => _HyperlaneAppState();
 }
 
 class _HyperlaneAppState extends State<HyperlaneApp> {
-  // Asphalt (dark) is the default look. Persisted in M3 with the other settings.
-  ThemeMode _mode = ThemeMode.dark;
   late final UpdateController _updates = widget.updates ?? UpdateController();
-  late final LanService _lan = widget.lan ?? LanService();
+  late final TransferHub _hub = widget.hub ??
+      TransferHub(lan: LanService(), settings: SettingsStore(), logbook: Logbook());
+
+  bool get _owned => widget.hub == null;
 
   @override
   void initState() {
     super.initState();
     _updates.init();
-    if (widget.lan == null) _lan.start();
+    if (_owned) _start();
+  }
+
+  Future<void> _start() async {
+    await _hub.settings.load();
+    await Future.wait([
+      _hub.logbook.load(),
+      _hub.lan.start(name: _hub.settings.deviceName),
+    ]);
   }
 
   @override
   void dispose() {
     if (widget.updates == null) _updates.dispose();
-    if (widget.lan == null) _lan.dispose();
+    if (_owned) {
+      _hub.dispose();
+      _hub.lan.dispose();
+      _hub.settings.dispose();
+      _hub.logbook.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Hyperlane',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(HlPalette.light, Brightness.light),
-      darkTheme: buildTheme(HlPalette.dark, Brightness.dark),
-      themeMode: _mode,
-      home: HomeShell(
-        themeMode: _mode,
-        onThemeMode: (m) => setState(() => _mode = m),
-        updates: _updates,
-        lan: _lan,
+    return ListenableBuilder(
+      listenable: _hub.settings,
+      builder: (context, _) => MaterialApp(
+        title: 'Hyperlane',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(HlPalette.light, Brightness.light),
+        darkTheme: buildTheme(HlPalette.dark, Brightness.dark),
+        themeMode: _hub.settings.themeMode,
+        home: HomeShell(hub: _hub, updates: _updates),
       ),
     );
   }

@@ -1,0 +1,389 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import '../core/discovery.dart';
+import '../core/errors.dart';
+import '../core/protocol.dart';
+import '../core/sender.dart';
+import '../core/speed.dart';
+import '../engine/transfer_engine.dart';
+import 'lan_service.dart';
+import 'logbook.dart';
+import 'settings_store.dart';
+import 'storage.dart';
+
+enum TransferStage {
+  /// Send: offer out, waiting for the receiver. Receive: creating files.
+  waiting,
+
+  /// Bytes are moving.
+  rolling,
+  done,
+  declined,
+  cancelled,
+  failed,
+}
+
+/// One send or receive, as the UI follows it.
+class Transfer extends ChangeNotifier {
+  Transfer({
+    required this.id,
+    required this.direction,
+    required this.peer,
+    required this.files,
+    required this.streams,
+    this.saveDir,
+    this.note,
+  }) : totalBytes = files.fold(0, (s, f) => s + f.size);
+
+  final String id;
+  final TripDirection direction;
+  final PeerInfo peer;
+  final List<OfferFile> files;
+  final int totalBytes;
+  final int streams;
+
+  /// Where received files go.
+  final String? saveDir;
+
+  /// Something worth telling the user, such as a fallback save folder.
+  final String? note;
+
+  final DateTime startedAt = DateTime.now();
+  final SpeedMeter meter = SpeedMeter();
+
+  TransferStage stage = TransferStage.waiting;
+  int bytes = 0;
+  String? reason;
+  Duration elapsed = Duration.zero;
+  List<String> savedPaths = const [];
+
+  /// Indices of finished files.
+  final Set<int> finishedFiles = {};
+
+  /// Files partly done: index to bytes.
+  Map<int, int> partialFiles = const {};
+
+  bool _cancelledHere = false;
+
+  bool get active => stage == TransferStage.waiting || stage == TransferStage.rolling;
+  bool get sending => direction == TripDirection.sent;
+  double get progress => totalBytes == 0 ? (stage == TransferStage.done ? 1 : 0) : bytes / totalBytes;
+
+  /// Smoothed bytes per second while rolling.
+  double get speed => stage == TransferStage.rolling ? meter.bytesPerSecond : 0;
+
+  Duration? get remaining => stage == TransferStage.rolling ? meter.remaining(bytes, totalBytes) : null;
+
+  /// 0..1 for file [i].
+  double fileProgress(int i) {
+    if (finishedFiles.contains(i)) return 1;
+    final size = files[i].size;
+    final done = partialFiles[i];
+    return done == null || size == 0 ? 0 : done / size;
+  }
+
+  void _update() => notifyListeners();
+}
+
+/// An offer waiting for this device's answer.
+class PendingOffer {
+  PendingOffer({required this.id, required this.from, required this.files, required this.address})
+      : totalBytes = files.fold(0, (s, f) => s + f.size);
+
+  final String id;
+  final PeerInfo from;
+  final List<OfferFile> files;
+  final String address;
+  final int totalBytes;
+  final DateTime when = DateTime.now();
+}
+
+typedef SaveDirResolver = Future<({String dir, String? note})> Function(String? chosen);
+
+Future<({String dir, String? note})> _defaultResolver(String? chosen) async =>
+    Storage.prepareSaveDir(chosen ?? await Storage.defaultSaveDir());
+
+/// Everything the UI needs about transfers: the files loaded on the ramp,
+/// offers waiting for an answer, transfers in progress, and the logbook.
+class TransferHub extends ChangeNotifier {
+  TransferHub({
+    required this.lan,
+    required this.settings,
+    required this.logbook,
+    SaveDirResolver? resolveSaveDir,
+  }) : _resolveSaveDir = resolveSaveDir ?? _defaultResolver {
+    _sub = lan.engine.events.listen(_onEvent);
+  }
+
+  final LanService lan;
+  final SettingsStore settings;
+  final Logbook logbook;
+  final SaveDirResolver _resolveSaveDir;
+  late final StreamSubscription<EngineEvent> _sub;
+
+  // ------------------------------------------------------------- the ramp
+
+  final List<SendItem> _ramp = [];
+  List<SendItem> get ramp => List.unmodifiable(_ramp);
+  int get rampBytes => _ramp.fold(0, (s, i) => s + i.size);
+
+  /// True while files are being collected (folder scan, or Android copying
+  /// picked files).
+  bool loading = false;
+
+  void setLoading(bool value) {
+    if (loading == value) return;
+    loading = value;
+    notifyListeners();
+  }
+
+  /// Adds files by path. Returns how many were added.
+  Future<int> addFiles(Iterable<String> paths) async {
+    final known = {for (final i in _ramp) i.path};
+    var added = 0;
+    for (final path in paths) {
+      if (!known.add(path)) continue;
+      try {
+        _ramp.add(await SendItem.fromFile(path));
+        added++;
+      } on FileSystemException {
+        // Gone or unreadable: skip it.
+      }
+    }
+    notifyListeners();
+    return added;
+  }
+
+  /// Adds every file under [dir], keeping the folder structure. Returns how
+  /// many files were added.
+  Future<int> addFolder(String dir) async {
+    loading = true;
+    notifyListeners();
+    final root = Directory(dir);
+    final base = p.basename(p.normalize(dir));
+    final known = {for (final i in _ramp) i.path};
+    final found = <SendItem>[];
+    try {
+      await for (final e in root.list(recursive: true, followLinks: false)) {
+        if (e is! File || !known.add(e.path)) continue;
+        if (_ramp.length + found.length >= Hl.maxFiles) break;
+        try {
+          final rel = p.relative(e.path, from: dir).split(p.separator).join('/');
+          found.add(SendItem(path: e.path, relativePath: '$base/$rel', size: await e.length()));
+        } on FileSystemException {
+          // Locked or vanished: skip it.
+        }
+      }
+    } on FileSystemException {
+      // A subfolder we may not read: keep what we found.
+    } finally {
+      _ramp.addAll(found);
+      loading = false;
+      notifyListeners();
+    }
+    return found.length;
+  }
+
+  void removeFromRamp(int index) {
+    _ramp.removeAt(index);
+    notifyListeners();
+  }
+
+  void clearRamp() {
+    _ramp.clear();
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ transfers
+
+  final List<Transfer> _transfers = [];
+  final List<PendingOffer> _offers = [];
+
+  /// Newest first: running ones and those finished in this session.
+  List<Transfer> get transfers => List.unmodifiable(_transfers);
+  List<Transfer> get activeTransfers => _transfers.where((t) => t.active).toList();
+  List<PendingOffer> get offers => List.unmodifiable(_offers);
+  bool get sending => _transfers.any((t) => t.active && t.sending);
+
+  Transfer? byId(String id) {
+    for (final t in _transfers) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Sends everything on the ramp to [device].
+  Transfer send(DiscoveredDevice device) {
+    if (_ramp.isEmpty) throw StateError('Nothing to send');
+    final items = List<SendItem>.of(_ramp);
+    final t = Transfer(
+      id: newId(),
+      direction: TripDirection.sent,
+      peer: device.info,
+      files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
+      streams: settings.streams,
+    );
+    _remember(t);
+    lan.engine.command(StartSend(
+      id: t.id,
+      host: device.address.address,
+      port: device.port,
+      items: items,
+      me: lan.identity.peer,
+      streams: settings.streams,
+    ));
+    return t;
+  }
+
+  /// Accepts [offerId]. Throws if the save folder cannot be used; the offer
+  /// then stays open so the user can fix it or decline.
+  Future<Transfer?> accept(String offerId) async {
+    final offer = _offerById(offerId);
+    if (offer == null) return null;
+    final target = await _resolveSaveDir(settings.saveDir);
+    if (!_offers.remove(offer)) return null; // withdrawn while we prepared
+    final t = Transfer(
+      id: offer.id,
+      direction: TripDirection.received,
+      peer: offer.from,
+      files: offer.files,
+      streams: settings.streams,
+      saveDir: target.dir,
+      note: target.note,
+    );
+    _remember(t);
+    lan.engine.command(AnswerOffer(offer.id, target.dir));
+    return t;
+  }
+
+  void decline(String offerId) {
+    final offer = _offerById(offerId);
+    if (offer == null) return;
+    _offers.remove(offer);
+    lan.engine.command(AnswerOffer(offer.id, null));
+    logbook.add(Trip(
+      direction: TripDirection.received,
+      outcome: TripOutcome.declined,
+      peerName: offer.from.name,
+      peerOs: offer.from.os,
+      files: offer.files.length,
+      totalBytes: offer.totalBytes,
+      movedBytes: 0,
+      elapsed: Duration.zero,
+      when: DateTime.now(),
+      firstFile: offer.files.isEmpty ? null : offer.files.first.path,
+    ));
+    notifyListeners();
+  }
+
+  void cancel(String id) {
+    final t = byId(id);
+    if (t == null || !t.active) return;
+    t._cancelledHere = true;
+    lan.engine.command(CancelTransfer(id));
+  }
+
+  /// Removes a finished transfer from the list (it stays in the logbook).
+  void dismiss(String id) {
+    _transfers.removeWhere((t) => t.id == id && !t.active);
+    notifyListeners();
+  }
+
+  PendingOffer? _offerById(String id) {
+    for (final o in _offers) {
+      if (o.id == id) return o;
+    }
+    return null;
+  }
+
+  void _remember(Transfer t) {
+    _transfers.insert(0, t);
+    // Keep a handful of finished ones for this session; the logbook has all.
+    var finished = 0;
+    _transfers.removeWhere((x) => !x.active && ++finished > 8);
+    notifyListeners();
+  }
+
+  void _onEvent(EngineEvent e) {
+    switch (e) {
+      case OfferReceived():
+        _offers.add(PendingOffer(id: e.id, from: e.from, files: e.files, address: e.address));
+        notifyListeners();
+      case OfferWithdrawn(:final id):
+        if (_offers.remove(_offerById(id))) notifyListeners();
+      case TransferRolling(:final id):
+        final t = byId(id);
+        if (t == null) return;
+        t.stage = TransferStage.rolling;
+        t._update();
+        notifyListeners();
+      case TransferProgress():
+        final t = byId(e.id);
+        if (t == null) return;
+        t.bytes = e.bytes;
+        t.finishedFiles.addAll(e.finishedFiles);
+        t.partialFiles = e.partialFiles;
+        t.meter.sample(e.bytes);
+        t._update();
+      case TransferCompleted():
+        final t = byId(e.id);
+        if (t == null) return;
+        t
+          ..stage = TransferStage.done
+          ..bytes = e.bytes
+          ..elapsed = e.elapsed
+          ..savedPaths = e.savedPaths
+          ..partialFiles = const {};
+        t.finishedFiles.addAll(Iterable.generate(t.files.length));
+        _log(t, TripOutcome.done);
+      case TransferStopped():
+        final t = byId(e.id);
+        if (t == null) return;
+        t.elapsed = DateTime.now().difference(t.startedAt);
+        switch (e.kind) {
+          case StopKind.declined:
+            t.stage = TransferStage.declined;
+            t.reason = '${t.peer.name} declined the files.';
+            _log(t, TripOutcome.declined);
+          case StopKind.cancelled:
+            t.stage = TransferStage.cancelled;
+            t.reason = t._cancelledHere ? 'You cancelled the transfer.' : e.reason;
+            _log(t, TripOutcome.cancelled);
+          case StopKind.failed:
+            t.stage = TransferStage.failed;
+            t.reason = e.reason;
+            _log(t, TripOutcome.failed);
+        }
+      case ServerStarted() || ServerFailed():
+        break;
+    }
+  }
+
+  void _log(Transfer t, TripOutcome outcome) {
+    t._update();
+    notifyListeners();
+    logbook.add(Trip(
+      direction: t.direction,
+      outcome: outcome,
+      peerName: t.peer.name,
+      peerOs: t.peer.os,
+      files: t.files.length,
+      totalBytes: t.totalBytes,
+      movedBytes: t.bytes,
+      elapsed: t.elapsed,
+      when: DateTime.now(),
+      firstFile: t.files.isEmpty ? null : t.files.first.path,
+      folder: t.saveDir,
+    ));
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+}

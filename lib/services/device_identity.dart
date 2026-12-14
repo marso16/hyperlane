@@ -41,9 +41,10 @@ class DeviceIdentity {
   factory DeviceIdentity.local() =>
       DeviceIdentity(id: '', name: _hostName() ?? _fallbackName, osCode: _osCode);
 
-  /// Loads the saved id (creating one the first time) and the best name the
-  /// platform offers: the phone's own name on Android, the PC name elsewhere.
-  static Future<DeviceIdentity> load() async {
+  /// Loads the saved id (creating one the first time) and the name: [chosen]
+  /// if the user set one, else the best the platform offers (the phone's own
+  /// name on Android, the PC name elsewhere).
+  static Future<DeviceIdentity> load({String? chosen}) async {
     var id = '';
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -56,8 +57,8 @@ class DeviceIdentity {
       id = newId();
     }
 
-    String? name;
-    if (Platform.isAndroid) {
+    String? name = chosen;
+    if (name == null && Platform.isAndroid) {
       try {
         name = await _platform.invokeMethod<String>('deviceName');
       } catch (_) {}
@@ -67,6 +68,8 @@ class DeviceIdentity {
     if (name.length > 48) name = name.substring(0, 48);
     return DeviceIdentity(id: id, name: name, osCode: _osCode);
   }
+
+  DeviceIdentity withName(String name) => DeviceIdentity(id: id, name: name, osCode: osCode);
 
   static String get _fallbackName =>
       Platform.isAndroid ? 'Android device' : 'This device';

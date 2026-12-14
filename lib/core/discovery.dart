@@ -58,7 +58,9 @@ class Discovery {
     this.extraTargets = const [],
   });
 
-  final PeerInfo me;
+  /// Who this device says it is. Can change while running (device renamed);
+  /// call [announce] afterwards so others see the new name at once.
+  PeerInfo me;
   final int transferPort;
 
   /// UDP port this instance listens on, and the port it announces to.
