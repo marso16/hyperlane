@@ -1,0 +1,142 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/palette.dart';
+
+/// A static dashed separator, painted like a lane marking.
+class LaneDivider extends StatelessWidget {
+  const LaneDivider({super.key, this.color, this.thickness = 2});
+
+  final Color? color;
+  final double thickness;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: thickness,
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _DashPainter(
+          color: color ?? HlPalette.of(context).line,
+          offset: 0,
+        ),
+      ),
+    );
+  }
+}
+
+/// Lanes with scrolling road-paint dashes.
+///
+/// Hyperlane never shows a circular spinner. While waiting, the dashes scroll
+/// slowly; during a transfer [speed] follows the real throughput so the motion
+/// itself carries information.
+class LaneTrack extends StatefulWidget {
+  const LaneTrack({
+    super.key,
+    this.lanes = 3,
+    this.speed = 0.25,
+    this.laneHeight = 3,
+    this.gap = 10,
+    this.color,
+  });
+
+  /// Number of horizontal lanes.
+  final int lanes;
+
+  /// Scroll speed in dash periods per second.
+  final double speed;
+
+  final double laneHeight;
+  final double gap;
+  final Color? color;
+
+  @override
+  State<LaneTrack> createState() => _LaneTrackState();
+}
+
+class _LaneTrackState extends State<LaneTrack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _clock = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 1),
+  )..repeat();
+
+  double _phase = 0;
+  Duration _last = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock.addListener(_tick);
+  }
+
+  void _tick() {
+    final now = _clock.lastElapsedDuration ?? Duration.zero;
+    final dt = (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    if (dt > 0 && dt < 0.5) {
+      setState(() => _phase = (_phase + dt * widget.speed) % 1.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    final color = widget.color ?? p.accent;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < widget.lanes; i++) ...[
+          if (i > 0) SizedBox(height: widget.gap),
+          SizedBox(
+            height: widget.laneHeight,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _DashPainter(
+                color: color.withValues(alpha: 1.0 - i * 0.22),
+                // Stagger lanes so they don't move in lockstep.
+                offset: (_phase + i * 0.37) % 1.0,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DashPainter extends CustomPainter {
+  _DashPainter({required this.color, required this.offset});
+
+  static const dash = 18.0;
+  static const space = 12.0;
+
+  final Color color;
+
+  /// Fraction of one dash period (0..1) to shift the pattern by.
+  final double offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    const period = dash + space;
+    var x = offset * period - period;
+    while (x < size.width) {
+      final left = x.clamp(0.0, size.width);
+      final right = (x + dash).clamp(0.0, size.width);
+      if (right > left) {
+        canvas.drawRect(Rect.fromLTRB(left, 0, right, size.height), paint);
+      }
+      x += period;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) =>
+      old.color != color || old.offset != offset;
+}
