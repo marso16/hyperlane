@@ -94,6 +94,12 @@
                   Return="asyncNoWait"
                   Impersonate="yes" />
 
+    <!-- In-app updates run this .msi with /passive and HLRELAUNCH=1: open
+         Hyperlane again once the new version is in place. -->
+    <InstallExecuteSequence>
+      <Custom Action="LaunchHyperlane" After="InstallFinalize" Condition="HLRELAUNCH = 1 AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
     <ui:WixUI Id="WixUI_FeatureTree" />
     <UI>
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchHyperlane"

@@ -98,29 +98,27 @@ class WindowsInstaller extends PlatformInstaller {
   @override
   Future<void> resolveBlocker() async {}
 
-  /// Writes a small PowerShell script that waits for this process to exit,
-  /// installs the update and starts Hyperlane again. An .msi goes through
-  /// Windows Installer; a zip is unpacked over the app folder.
+  /// An .msi goes straight to Windows Installer, which also reopens
+  /// Hyperlane afterwards. A zip is unpacked over the app folder by a small
+  /// PowerShell script that waits for this process to exit.
   @override
   Future<void> install(File file) async {
     if (file.path.toLowerCase().endsWith('.msi')) return _installMsi(file);
     return _installZip(file);
   }
 
+  /// Runs the new .msi with a progress bar and no questions (/passive), then
+  /// exits so its files are free. Windows Installer replaces the old version,
+  /// keeps the desktop-shortcut choice and, because of HLRELAUNCH=1, opens
+  /// Hyperlane again. Its own log goes to %TEMP%\hyperlane-update.log.
+  ///
+  /// Versions up to 0.5.0 went through a hidden PowerShell script instead,
+  /// which Windows security software could stop before it ran.
   Future<void> _installMsi(File msi) async {
-    final script = File(p.join(msi.parent.path, 'hyperlane-apply-msi.ps1'));
-    await script.writeAsString(_msiScript);
+    final log = p.join(Directory.systemTemp.path, 'hyperlane-update.log');
     await Process.start(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-ExecutionPolicy', 'Bypass',
-        '-WindowStyle', 'Hidden',
-        '-File', script.path,
-        '-ProcessId', '$pid',
-        '-Msi', msi.path,
-        '-Exe', Platform.resolvedExecutable,
-      ],
+      'msiexec.exe',
+      ['/i', msi.path, '/passive', '/norestart', 'HLRELAUNCH=1', '/l*v', log],
       mode: ProcessStartMode.detached,
     );
     exit(0);
@@ -145,25 +143,6 @@ class WindowsInstaller extends PlatformInstaller {
     );
     exit(0);
   }
-
-  /// Runs the new .msi with a progress bar and no questions (/passive).
-  /// Windows Installer replaces the old version and keeps the user's
-  /// desktop-shortcut choice.
-  static const _msiScript = r'''
-param([int]$ProcessId, [string]$Msi, [string]$Exe)
-$log = Join-Path ([IO.Path]::GetTempPath()) 'hyperlane-update.log'
-function Log($m) { Add-Content -LiteralPath $log -Value ("{0}  {1}" -f (Get-Date -Format s), $m) }
-try {
-  Log "Waiting for Hyperlane ($ProcessId) to exit"
-  Wait-Process -Id $ProcessId -Timeout 30 -ErrorAction SilentlyContinue
-  $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$Msi`"", '/passive', '/norestart') -Wait -PassThru
-  Log ("msiexec finished with code " + $p.ExitCode)
-  Remove-Item -LiteralPath $Msi -Force -ErrorAction SilentlyContinue
-} catch {
-  Log ("Update failed: " + $_)
-}
-Start-Process -FilePath $Exe
-''';
 
   static const _script = r'''
 param([int]$ProcessId, [string]$Zip, [string]$Dest, [string]$Exe)
