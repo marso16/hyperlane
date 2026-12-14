@@ -47,6 +47,7 @@ class _HomeShellState extends State<HomeShell> {
   final _asked = <String>{};
   bool _asking = false;
   StreamSubscription<int>? _shares;
+  StreamSubscription<Transfer>? _auto;
   AppLifecycleListener? _lifecycle;
 
   /// Files are being dragged over the window.
@@ -59,6 +60,7 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     widget.hub.addListener(_onHub);
     _shares = widget.android?.shared.listen(_onShared);
+    _auto = widget.hub.autoAccepted.listen(_onAutoAccepted);
     if (Platform.isWindows) {
       // The user may have changed the network or the firewall elsewhere.
       _lifecycle = AppLifecycleListener(onResume: () => widget.hub.lan.firewall.check());
@@ -69,6 +71,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     widget.hub.removeListener(_onHub);
     _shares?.cancel();
+    _auto?.cancel();
     _lifecycle?.dispose();
     super.dispose();
   }
@@ -116,6 +119,17 @@ class _HomeShellState extends State<HomeShell> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(count == 1 ? '1 file loaded. Pick a device to send it.' : '$count files loaded. Pick a device to send them.'),
+      ));
+  }
+
+  /// A trusted device sent files: they are on their way, no prompt.
+  void _onAutoAccepted(Transfer t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('Receiving from ${t.peer.name}, a trusted device.'),
+        action: SnackBarAction(label: 'VIEW', onPressed: () => openTransit(context, widget.hub, t)),
       ));
   }
 

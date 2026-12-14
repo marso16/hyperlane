@@ -28,7 +28,7 @@ class FakeEngine implements EngineLink {
   void command(EngineCommand command) => commands.add(command);
 
   @override
-  Future<int> startServer(PeerInfo me, int port) async => port;
+  Future<int> startServer(PeerInfo me, int port, {String? stateDir}) async => port;
 
   @override
   Future<void> dispose() async {}
@@ -40,6 +40,7 @@ TransferHub idleHub(FakeEngine engine) => TransferHub(
       settings: SettingsStore(),
       logbook: Logbook(persist: false),
       resolveSaveDir: (chosen) async => (dir: chosen ?? '/tmp/hl-inbox', note: null),
+      freeSpace: (_) async => null,
     );
 
 DiscoveredDevice device(String id, String name, String os, String ip, {bool manual = false}) =>
@@ -73,6 +74,8 @@ void main() {
 
     await tester.tap(find.text('SETTINGS').last);
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(find.text('CONCRETE'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.pump();
     await tester.tap(find.text('CONCRETE'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(hub.settings.themeMode, ThemeMode.light);

@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.app.ActivityCompat
@@ -27,6 +28,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var storageReply: MethodChannel.Result? = null
+    private var folderReply: MethodChannel.Result? = null
     private var androidChannel: MethodChannel? = null
     private val files by lazy { SharedFiles(applicationContext) }
     private val io = Executors.newSingleThreadExecutor()
@@ -106,6 +108,22 @@ class MainActivity : FlutterActivity() {
                         val uris = pendingShare
                         pendingShare = emptyList()
                         if (uris.isEmpty()) result.success(emptyList<Any>()) else openAsync(uris) { result.success(it) }
+                    }
+
+                    // The system folder picker; the files inside are opened in place.
+                    "pickFolder" -> {
+                        if (folderReply != null) {
+                            result.error("busy", "already picking", null)
+                        } else {
+                            folderReply = result
+                            try {
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER_REQUEST)
+                            } catch (e: ActivityNotFoundException) {
+                                folderReply = null
+                                result.error("nopicker", "This device has no folder picker.", null)
+                            }
+                        }
                     }
 
                     "release" -> {
@@ -219,6 +237,16 @@ class MainActivity : FlutterActivity() {
                         ).absolutePath,
                     )
 
+                    // Space left where received files go.
+                    "freeSpace" -> {
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(StatFs(path).availableBytes)
+                        } catch (e: Exception) {
+                            result.success(null)
+                        }
+                    }
+
                     // An app-private folder that is always writable, used if
                     // the shared one is not.
                     "privateFilesDir" -> result.success(
@@ -328,6 +356,30 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != FOLDER_REQUEST) return
+        val reply = folderReply ?: return
+        folderReply = null
+        val tree = data?.data
+        if (resultCode != RESULT_OK || tree == null) {
+            reply.success(null)
+            return
+        }
+        io.execute {
+            val opened = try {
+                files.openTree(tree)
+            } catch (e: Exception) {
+                null
+            }
+            main.post {
+                if (opened == null) reply.error("folder", "Could not read that folder.", null) else reply.success(opened)
+            }
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -356,3 +408,4 @@ class MainActivity : FlutterActivity() {
 
 private const val STORAGE_REQUEST = 4201
 private const val NOTIFICATION_REQUEST = 4202
+private const val FOLDER_REQUEST = 4203

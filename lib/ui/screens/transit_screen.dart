@@ -98,10 +98,20 @@ class TransitScreen extends StatelessWidget {
                       speed: t.speed,
                       color: switch (t.stage) {
                         TransferStage.done => p.success,
-                        TransferStage.waiting || TransferStage.rolling => p.accent,
+                        TransferStage.waiting || TransferStage.rolling || TransferStage.reconnecting => p.accent,
                         _ => p.error,
                       },
                     ),
+                    if (t.stage == TransferStage.reconnecting) ...[
+                      const SizedBox(height: 20),
+                      EdgeNote(
+                        color: p.accent,
+                        text: t.attempt == 0
+                            ? 'Reaching ${t.peer.name} again. It continues where it stopped.'
+                            : 'The connection dropped. Trying again (attempt ${t.attempt}). '
+                                'Nothing that arrived is sent twice.',
+                      ),
+                    ],
                     if (t.reason != null && !t.active) ...[
                       const SizedBox(height: 20),
                       EdgeNote(text: t.reason!),
@@ -168,6 +178,26 @@ class TransitScreen extends StatelessWidget {
             GlyphIcon(Glyph.cross, size: 20),
           ],
         ),
+      );
+    }
+    if (t.stage == TransferStage.interrupted) {
+      return Row(
+        children: [
+          Expanded(
+            child: SignPlate(
+              style: PlateStyle.outline,
+              onPressed: () => hub.discard(t.id),
+              child: Center(child: Text(t.sending ? 'GIVE UP' : 'DISCARD')),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SignPlate(
+              onPressed: t.sending ? () => hub.resume(t.id) : () => Navigator.of(context).maybePop(),
+              child: Center(child: Text(t.sending ? 'RESUME' : 'DONE')),
+            ),
+          ),
+        ],
       );
     }
     final showFolder = t.stage == TransferStage.done &&

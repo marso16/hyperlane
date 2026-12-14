@@ -7,6 +7,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import 'lane_marking.dart';
 import 'markers.dart';
+import 'plate_toggle.dart';
 import 'sign_plate.dart';
 import 'transit_widgets.dart';
 
@@ -35,6 +36,7 @@ class _OfferDialogState extends State<_OfferDialog> {
   bool _busy = false;
   String? _error;
   bool _closed = false;
+  bool _trust = false;
 
   @override
   void initState() {
@@ -68,6 +70,7 @@ class _OfferDialogState extends State<_OfferDialog> {
     });
     try {
       final t = await widget.hub.accept(widget.offer.id);
+      if (t != null && _trust) widget.hub.settings.trust(widget.offer.from.id, widget.offer.from.name);
       if (!mounted) return;
       _closed = true;
       Navigator.of(context).pop(t);
@@ -178,6 +181,26 @@ class _OfferDialogState extends State<_OfferDialog> {
                   'and ${o.files.length - _preview} more',
                   style: TextStyle(color: pal.muted, fontSize: 13),
                 ),
+              if (o.from.id.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Always accept from ${o.from.name}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: pal.text, fontSize: 14),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    PlateToggle(
+                      value: _trust,
+                      onChanged: _busy ? (_) {} : (v) => setState(() => _trust = v),
+                    ),
+                  ],
+                ),
+              ],
               if (_busy) ...[
                 const SizedBox(height: 16),
                 const LaneTrack(lanes: 2, speed: 0.8),

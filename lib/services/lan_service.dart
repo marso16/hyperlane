@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/connect_code.dart';
 import '../core/discovery.dart';
@@ -54,7 +55,13 @@ class LanService extends ChangeNotifier {
     }
 
     try {
-      port = await engine.startServer(identity.peer, Hl.transferPort);
+      String? stateDir;
+      try {
+        stateDir = (await getApplicationSupportDirectory()).path;
+      } catch (_) {
+        // No app folder (tests): receives cannot resume after a drop.
+      }
+      port = await engine.startServer(identity.peer, Hl.transferPort, stateDir: stateDir);
       final discovery = Discovery(me: identity.peer, transferPort: port);
       _sub = discovery.changes.listen((list) {
         devices = list;

@@ -43,8 +43,9 @@ List<String> sanitizeRelativePath(String raw) {
   return parts.isEmpty ? ['file'] : parts;
 }
 
-/// Returns a path inside [dir] for [parts] that does not exist yet and is not
-/// in [taken], adding " (1)", " (2)" ... before the extension when needed.
+/// Returns a path inside [dir] for [parts] that does not exist yet, has no
+/// unfinished `.hlpart` beside it, and is not in [taken], adding " (1)",
+/// " (2)" ... before the extension when needed.
 String uniquePath(String dir, List<String> parts, {Set<String>? taken}) {
   final folder = p.joinAll([dir, ...parts.sublist(0, parts.length - 1)]);
   final name = parts.last;
@@ -54,8 +55,10 @@ String uniquePath(String dir, List<String> parts, {Set<String>? taken}) {
   bool free(String path) {
     final key = path.toLowerCase(); // Windows and most Android storage ignore case.
     if (taken != null && taken.contains(key)) return false;
-    return FileSystemEntity.typeSync(path, followLinks: false) ==
-        FileSystemEntityType.notFound;
+    bool gone(String x) =>
+        FileSystemEntity.typeSync(x, followLinks: false) == FileSystemEntityType.notFound;
+    // A partial file may belong to a receive that can still be resumed.
+    return gone(path) && gone('$path.hlpart');
   }
 
   var candidate = p.join(folder, name);

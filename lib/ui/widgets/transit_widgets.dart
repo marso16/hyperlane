@@ -61,6 +61,8 @@ class SpeedSign extends StatelessWidget {
 (String, Color) stageLabel(Transfer t, HlPalette p) => switch (t.stage) {
       TransferStage.waiting => (t.sending ? 'WAITING FOR ${t.peer.name.toUpperCase()}' : 'GETTING READY', p.accent),
       TransferStage.rolling => (t.sending ? 'SENDING' : 'RECEIVING', p.accent),
+      TransferStage.reconnecting => ('RECONNECTING', p.accent),
+      TransferStage.interrupted => ('CONNECTION LOST', p.error),
       TransferStage.done => (t.sending ? 'DELIVERED' : 'RECEIVED', p.success),
       TransferStage.declined => ('DECLINED', p.error),
       TransferStage.cancelled => ('CANCELLED', p.error),

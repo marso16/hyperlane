@@ -103,6 +103,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           _Row(label: 'Port', value: '${widget.lan.port}', mono: true),
           const SizedBox(height: 28),
+          const SectionMarker('Trusted devices'),
+          const SizedBox(height: 12),
+          if (_s.trusted.isEmpty)
+            const _Row(
+              label: 'None yet',
+              hint: 'Files from a trusted device arrive without asking. Choose '
+                  '"Always accept" when one sends you files.',
+              value: '',
+            )
+          else ...[
+            for (final e in _s.trusted.entries)
+              _Row(
+                label: e.value,
+                value: '',
+                trailing: _SmallAction(label: 'REMOVE', onTap: () => _s.untrust(e.key)),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Their files are accepted without asking. Only trust your own devices, '
+                'on networks you trust.',
+                style: TextStyle(color: HlPalette.of(context).muted, fontSize: 13, height: 1.4),
+              ),
+            ),
+          ],
+          const SizedBox(height: 28),
           const SectionMarker('Look'),
           const SizedBox(height: 12),
           _ThemeSwitch(value: _s.themeMode, onChanged: _s.setThemeMode),

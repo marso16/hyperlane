@@ -35,13 +35,15 @@ Open Hyperlane on both devices, on the same Wi-Fi or wired network. They appear 
 
 ## Sending files
 
-1. On the sending device, open **On-ramp** and load files with **Select files** (or **Folder** on Windows, **Gallery** on Android). On Windows you can also drag files and folders onto the window.
+1. On the sending device, open **On-ramp** and load files with **Select files** (or **Folder**, or **Gallery** on Android). On Windows you can also drag files and folders onto the window.
 2. Tap the receiving device under **Nearby**.
 3. The other device asks whether to accept. Once it does, **In transit** shows the speed, the parallel lanes and every file.
 
 Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On Windows you can pick another folder in **Settings**. Past transfers are listed in **Logbook**.
 
 On Android you can also send from any app: **Share > Hyperlane** loads the files on the On-ramp. Transfers keep going with the screen off, with progress in a notification. If an offer arrives while Hyperlane is in the background, a notification asks you to open it. Closing Hyperlane from the recent apps list stops running transfers.
+
+If the connection drops (Wi-Fi hiccup, phone screen off, leaving the room), the sender keeps trying for about a minute and a half and then offers **Resume**. Either way the transfer continues where it stopped, without sending again what already arrived. Files that would not fit are refused up front, with the sizes. Turn on **Always accept from ...** in the incoming prompt to skip the prompt for your own devices; manage them in **Settings > Trusted devices**. On Android, **Folder** sends a whole folder with its subfolders.
 
 ## Build it yourself
 

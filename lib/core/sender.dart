@@ -10,6 +10,8 @@ import 'byte_reader.dart';
 import 'errors.dart';
 import 'planner.dart';
 import 'protocol.dart';
+import 'receiver.dart' show Heartbeat;
+import 'resume.dart';
 import 'xxh64.dart';
 
 /// A local file to send, and the relative path the receiver should use.
@@ -55,7 +57,13 @@ class SendTask {
     this.onAccepted,
     this.onProgress,
     this.onChunk,
-  }) : total = items.fold(0, (s, i) => s + i.size);
+    this.onHave,
+    String? sessionId,
+    this.resume = false,
+    this.heartbeat = Heartbeat.every,
+    this.lostAfter = Heartbeat.lost,
+  })  : total = items.fold(0, (s, i) => s + i.size),
+        sessionId = sessionId ?? newId();
 
   final InternetAddress host;
   final int port;
@@ -74,7 +82,18 @@ class SendTask {
   /// The file ranges of each chunk the receiver has confirmed.
   final void Function(List<Segment> segments)? onChunk;
 
-  final String sessionId = newId();
+  /// What the receiver already had when it accepted (a resumed transfer).
+  final void Function(List<Segment> segments)? onHave;
+
+  final String sessionId;
+
+  /// This continues [sessionId] after a dropped connection: the receiver
+  /// takes it without asking again, and a failure to connect counts as
+  /// still interrupted.
+  final bool resume;
+
+  final Duration heartbeat;
+  final Duration lostAfter;
 
   /// Test hook: job ids whose first attempt is sent with a wrong checksum, to
   /// exercise the retry path.
@@ -84,9 +103,13 @@ class SendTask {
   Socket? _control;
   int _sent = 0;
   bool _cancelled = false;
+  bool _accepted = false;
   Map<String, Object?>? _remoteEnd;
 
   int get sent => _sent;
+
+  /// The receiver accepted in this run.
+  bool get accepted => _accepted;
 
   /// Stops the transfer. [run] then throws [TransferCancelled].
   void cancel() {
@@ -103,10 +126,17 @@ class SendTask {
 
   Future<SendResult> run() async {
     final clock = Stopwatch()..start();
-    final control = await _connect();
+    final Socket control;
+    try {
+      control = await _connect();
+    } on SocketException {
+      if (resume) throw const TransferInterrupted('Could not reach the other device yet.');
+      rethrow;
+    }
     _control = control;
     control.setOption(SocketOption.tcpNoDelay, true);
     final reader = ByteReader(control);
+    Timer? ticker;
 
     try {
       control.add(encodeJsonFrame({
@@ -114,6 +144,8 @@ class SendTask {
         'v': Hl.protocolVersion,
         'sid': sessionId,
         'from': me.toJson(),
+        'tick': true,
+        if (resume) 'resume': true,
         'files': [
           for (final i in items) OfferFile(path: i.relativePath, size: i.size).toJson(),
         ],
@@ -129,23 +161,53 @@ class SendTask {
         default:
           throw TransferFailed(_why(reply, 'The receiver refused the transfer.'));
       }
+      _accepted = true;
+      final sizes = [for (final i in items) i.size];
+      final have = reply['have'] == null ? null : HaveMap.parse(reply['have'], sizes);
+      if (have != null) {
+        _sent = have.bytes;
+        onHave?.call(have.segments);
+        onProgress?.call(_sent, total);
+      }
       onAccepted?.call();
 
-      // Whatever the receiver says next ends the session: `done`, `cancel` or
-      // `error`. Watch for it while the data flows.
-      final end = readJsonFrame(reader).then<Map<String, Object?>>(
-        (m) => _remoteEnd = m,
-        onError: (Object _) => _remoteEnd = const {'t': 'closed'},
-      );
-      unawaited(end.then((m) {
+      // Whatever the receiver says next, apart from "still here", ends the
+      // session: `done`, `cancel` or `error`. Watch for it while data flows.
+      final end = Completer<Map<String, Object?>>();
+      var lastHeard = DateTime.now();
+      void finish(Map<String, Object?> m) {
+        if (end.isCompleted) return;
+        _remoteEnd = m;
+        end.complete(m);
         if (m['t'] != 'done') {
           for (final s in _sockets) {
             s.destroy();
           }
         }
-      }));
+      }
 
-      final jobs = planJobs(items.map((i) => i.size).toList(), chunkSize: chunkSize);
+      unawaited(() async {
+        try {
+          while (true) {
+            final m = await readJsonFrame(reader);
+            lastHeard = DateTime.now();
+            if (m['t'] != 'tick') return finish(m);
+          }
+        } catch (_) {
+          finish(const {'t': 'closed'});
+        }
+      }());
+      final ticks = reply['tick'] == true;
+      if (ticks) {
+        ticker = Timer.periodic(heartbeat, (_) {
+          try {
+            control.add(encodeJsonFrame({'t': 'tick'}));
+          } catch (_) {}
+          if (DateTime.now().difference(lastHeard) > lostAfter) finish(const {'t': 'lost'});
+        });
+      }
+
+      final jobs = planJobs(sizes, chunkSize: chunkSize, have: have);
       final queue = ListQueue<Job>.of(jobs);
       final lanes = math.min(streams, jobs.length);
       if (lanes > 0) {
@@ -155,7 +217,8 @@ class SendTask {
         );
       }
 
-      final last = await end.timeout(const Duration(seconds: 60));
+      // An older receiver does not say "still here": give it a minute.
+      final last = ticks ? await end.future : await end.future.timeout(const Duration(seconds: 60));
       if (last['t'] != 'done') throw _remoteStop(last);
       clock.stop();
       return SendResult(bytes: _sent, elapsed: clock.elapsed);
@@ -164,7 +227,12 @@ class SendTask {
     } catch (e) {
       if (_cancelled) throw const TransferCancelled('Cancelled.');
       final remote = _remoteEnd;
-      if (remote != null && remote['t'] != 'done') throw _remoteStop(remote);
+      final kind = remote?['t'];
+      if (kind == 'cancel' || kind == 'error') throw _remoteStop(remote!);
+      if ((_accepted || resume) && _dropped(e)) {
+        // Not a cancel: the receiver keeps what arrived for a resume.
+        throw const TransferInterrupted('The connection dropped.');
+      }
       try {
         control.add(encodeJsonFrame({'t': 'cancel', 'why': 'Sender error'}));
         await control.flush();
@@ -172,12 +240,20 @@ class SendTask {
       if (e is TransferFailed || e is TransferCancelled) rethrow;
       throw TransferFailed('Send failed: $e');
     } finally {
+      ticker?.cancel();
       for (final s in _sockets) {
         s.destroy();
       }
       control.destroy();
       await reader.cancel();
     }
+  }
+
+  /// True when [e] means the network went away, not that something broke.
+  bool _dropped(Object e) {
+    final kind = _remoteEnd?['t'];
+    if (kind == 'closed' || kind == 'lost') return true;
+    return e is SocketException || e is ConnectionClosed || e is TimeoutException || e is OSError;
   }
 
   Future<Socket> _connect() async {
@@ -270,7 +346,7 @@ class SendTask {
   static Exception _remoteStop(Map<String, Object?> m) => switch (m['t']) {
         'cancel' => TransferCancelled(_why(m, 'The receiver cancelled the transfer.')),
         'error' => TransferFailed(_why(m, 'The receiver reported an error.')),
-        _ => const TransferFailed('The receiver disconnected.'),
+        _ => const TransferInterrupted('The connection dropped.'),
       };
 }
 

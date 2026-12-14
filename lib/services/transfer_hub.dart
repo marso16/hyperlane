@@ -10,6 +10,7 @@ import '../core/protocol.dart';
 import '../core/sender.dart';
 import '../core/speed.dart';
 import '../engine/transfer_engine.dart';
+import 'disk_space.dart';
 import 'lan_service.dart';
 import 'logbook.dart';
 import 'settings_store.dart';
@@ -21,6 +22,13 @@ enum TransferStage {
 
   /// Bytes are moving.
   rolling,
+
+  /// Send: the connection dropped and it is trying again by itself.
+  reconnecting,
+
+  /// The connection dropped for good. What arrived is kept: a send can
+  /// resume, a receive waits for the sender to come back.
+  interrupted,
   done,
   declined,
   cancelled,
@@ -38,6 +46,8 @@ class Transfer extends ChangeNotifier {
     this.saveDir,
     this.note,
     this.sourcePaths = const [],
+    this.host,
+    this.port,
   }) : totalBytes = files.fold(0, (s, f) => s + f.size);
 
   final String id;
@@ -56,6 +66,13 @@ class Transfer extends ChangeNotifier {
   /// The local files being sent (send only).
   final List<String> sourcePaths;
 
+  /// Where the receiver was last seen (send only).
+  String? host;
+  int? port;
+
+  /// Reconnect attempt, while [stage] is reconnecting (0: asked by the user).
+  int attempt = 0;
+
   final DateTime startedAt = DateTime.now();
   final SpeedMeter meter = SpeedMeter();
 
@@ -73,7 +90,15 @@ class Transfer extends ChangeNotifier {
 
   bool _cancelledHere = false;
 
-  bool get active => stage == TransferStage.waiting || stage == TransferStage.rolling;
+  /// The next progress snapshot is the first since (re)starting: it may
+  /// carry bytes received earlier, which are no measure of speed.
+  bool _fresh = true;
+
+  bool get active =>
+      stage == TransferStage.waiting || stage == TransferStage.rolling || stage == TransferStage.reconnecting;
+
+  /// An interrupted send that can continue.
+  bool get resumable => stage == TransferStage.interrupted && sending;
   bool get sending => direction == TripDirection.sent;
   double get progress => totalBytes == 0 ? (stage == TransferStage.done ? 1 : 0) : bytes / totalBytes;
 
@@ -107,6 +132,7 @@ class PendingOffer {
 }
 
 typedef SaveDirResolver = Future<({String dir, String? note})> Function(String? chosen);
+typedef FreeSpace = Future<int?> Function(String dir);
 
 Future<({String dir, String? note})> _defaultResolver(String? chosen) async =>
     Storage.prepareSaveDir(chosen ?? await Storage.defaultSaveDir());
@@ -119,15 +145,26 @@ class TransferHub extends ChangeNotifier {
     required this.settings,
     required this.logbook,
     SaveDirResolver? resolveSaveDir,
-  }) : _resolveSaveDir = resolveSaveDir ?? _defaultResolver {
+    FreeSpace? freeSpace,
+  })  : _resolveSaveDir = resolveSaveDir ?? _defaultResolver,
+        _freeSpace = freeSpace ?? DiskSpace.free {
     _sub = lan.engine.events.listen(_onEvent);
+    lan.addListener(_onLan);
   }
 
   final LanService lan;
   final SettingsStore settings;
   final Logbook logbook;
   final SaveDirResolver _resolveSaveDir;
+  final FreeSpace _freeSpace;
   late final StreamSubscription<EngineEvent> _sub;
+  final _autoAccepted = StreamController<Transfer>.broadcast();
+
+  /// Offers from trusted devices being accepted without asking.
+  final _autoPending = <String, PendingOffer>{};
+
+  /// Fires when files from a trusted device start arriving without a prompt.
+  Stream<Transfer> get autoAccepted => _autoAccepted.stream;
 
   // ------------------------------------------------------------- the ramp
 
@@ -177,11 +214,12 @@ class TransferHub extends ChangeNotifier {
     return added;
   }
 
-  /// Local paths something still needs: the ramp and running sends.
+  /// Local paths something still needs: the ramp, running sends and sends
+  /// that can still resume.
   Set<String> get pathsInUse => {
         for (final i in _ramp) i.path,
         for (final t in _transfers)
-          if (t.active) ...t.sourcePaths,
+          if (t.active || t.resumable) ...t.sourcePaths,
       };
 
   /// Adds every file under [dir], keeping the folder structure. Returns how
@@ -253,6 +291,8 @@ class TransferHub extends ChangeNotifier {
       files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
       streams: settings.streams,
       sourcePaths: [for (final i in items) i.path],
+      host: device.address.address,
+      port: device.port,
     );
     _remember(t);
     lan.engine.command(StartSend(
@@ -266,13 +306,27 @@ class TransferHub extends ChangeNotifier {
     return t;
   }
 
-  /// Accepts [offerId]. Throws if the save folder cannot be used; the offer
-  /// then stays open so the user can fix it or decline.
+  /// Accepts [offerId]. Throws if the save folder cannot be used or the
+  /// files do not fit; the offer then stays open so the user can fix it or
+  /// decline.
   Future<Transfer?> accept(String offerId) async {
     final offer = _offerById(offerId);
     if (offer == null) return null;
-    final target = await _resolveSaveDir(settings.saveDir);
+    final target = await _prepareTarget(offer);
     if (!_offers.remove(offer)) return null; // withdrawn while we prepared
+    return _begin(offer, target);
+  }
+
+  Future<({String dir, String? note})> _prepareTarget(PendingOffer offer) async {
+    final target = await _resolveSaveDir(settings.saveDir);
+    final free = await _freeSpace(target.dir);
+    if (free != null && free < offer.totalBytes + DiskSpace.margin) {
+      throw NotEnoughSpace(needed: offer.totalBytes, free: free);
+    }
+    return target;
+  }
+
+  Transfer _begin(PendingOffer offer, ({String dir, String? note}) target) {
     final t = Transfer(
       id: offer.id,
       direction: TripDirection.received,
@@ -285,6 +339,21 @@ class TransferHub extends ChangeNotifier {
     _remember(t);
     lan.engine.command(AnswerOffer(offer.id, target.dir));
     return t;
+  }
+
+  /// Files from a trusted device: accept without asking. If that fails (no
+  /// space, say), ask after all, so the user sees why.
+  Future<void> _autoAccept(PendingOffer offer) async {
+    _autoPending[offer.id] = offer;
+    try {
+      final target = await _prepareTarget(offer);
+      if (_autoPending.remove(offer.id) == null) return; // withdrawn
+      _autoAccepted.add(_begin(offer, target));
+    } catch (_) {
+      if (_autoPending.remove(offer.id) == null) return;
+      _offers.add(offer);
+      notifyListeners();
+    }
   }
 
   void decline(String offerId) {
@@ -314,10 +383,67 @@ class TransferHub extends ChangeNotifier {
     lan.engine.command(CancelTransfer(id));
   }
 
+  /// Continues an interrupted send, at the device's current address.
+  void resume(String id) {
+    final t = byId(id);
+    if (t == null || !t.resumable) return;
+    final d = _deviceOf(t);
+    if (d != null) {
+      t.host = d.address.address;
+      t.port = d.port;
+    }
+    t
+      ..stage = TransferStage.reconnecting
+      ..attempt = 0
+      ..reason = null;
+    t._update();
+    notifyListeners();
+    lan.engine.command(ResumeSend(id, host: t.host, port: t.port));
+  }
+
+  /// Gives up on an interrupted transfer. The receiver deletes the partial
+  /// files (a sender asks it to, if it can still reach it).
+  void discard(String id) {
+    final t = byId(id);
+    if (t == null || t.stage != TransferStage.interrupted) return;
+    t._cancelledHere = true;
+    if (t.sending) {
+      lan.engine.command(CancelTransfer(id)); // answered with TransferStopped
+      return;
+    }
+    lan.engine.command(DiscardTransfer(id));
+    t
+      ..stage = TransferStage.cancelled
+      ..reason = 'You discarded the partial files.';
+    _log(t, TripOutcome.cancelled);
+  }
+
   /// Removes a finished transfer from the list (it stays in the logbook).
   void dismiss(String id) {
+    if (byId(id)?.stage == TransferStage.interrupted) discard(id);
     _transfers.removeWhere((t) => t.id == id && !t.active);
     notifyListeners();
+  }
+
+  DiscoveredDevice? _deviceOf(Transfer t) {
+    if (t.peer.id.isEmpty) return null;
+    for (final d in lan.devices) {
+      if (d.info.id == t.peer.id) return d;
+    }
+    return null;
+  }
+
+  /// A device that dropped off may come back at a new address (another
+  /// Wi-Fi, a new DHCP lease): point its waiting sends there.
+  void _onLan() {
+    for (final t in _transfers) {
+      if (!t.sending || (t.stage != TransferStage.reconnecting && t.stage != TransferStage.interrupted)) continue;
+      final d = _deviceOf(t);
+      if (d == null || (d.address.address == t.host && d.port == t.port)) continue;
+      t.host = d.address.address;
+      t.port = d.port;
+      lan.engine.command(RetargetSend(t.id, t.host!, t.port!));
+    }
   }
 
   PendingOffer? _offerById(String id) {
@@ -338,23 +464,56 @@ class TransferHub extends ChangeNotifier {
   void _onEvent(EngineEvent e) {
     switch (e) {
       case OfferReceived():
-        _offers.add(PendingOffer(id: e.id, from: e.from, files: e.files, address: e.address));
-        notifyListeners();
+        final offer = PendingOffer(id: e.id, from: e.from, files: e.files, address: e.address);
+        if (settings.isTrusted(e.from.id)) {
+          _autoAccept(offer);
+        } else {
+          _offers.add(offer);
+          notifyListeners();
+        }
       case OfferWithdrawn(:final id):
+        _autoPending.remove(id);
         if (_offers.remove(_offerById(id))) notifyListeners();
       case TransferRolling(:final id):
         final t = byId(id);
         if (t == null) return;
-        t.stage = TransferStage.rolling;
+        _roll(t);
+      case TransferReconnecting(:final id, :final attempt):
+        final t = byId(id);
+        if (t == null) return;
+        t
+          ..stage = TransferStage.reconnecting
+          ..attempt = attempt
+          ..reason = null;
         t._update();
         notifyListeners();
+      case TransferResumed():
+        var t = byId(e.id);
+        if (t == null) {
+          // Started before this app run: follow it again.
+          t = Transfer(
+            id: e.id,
+            direction: TripDirection.received,
+            peer: e.from,
+            files: e.files,
+            streams: settings.streams,
+            saveDir: e.saveDir,
+          );
+          _remember(t);
+        }
+        _roll(t);
       case TransferProgress():
         final t = byId(e.id);
         if (t == null) return;
         t.bytes = e.bytes;
         t.finishedFiles.addAll(e.finishedFiles);
         t.partialFiles = e.partialFiles;
-        t.meter.sample(e.bytes);
+        if (t._fresh) {
+          t._fresh = false;
+          t.meter.restart(e.bytes);
+        } else {
+          t.meter.sample(e.bytes);
+        }
         t._update();
       case TransferCompleted():
         final t = byId(e.id);
@@ -384,10 +543,28 @@ class TransferHub extends ChangeNotifier {
             t.stage = TransferStage.failed;
             t.reason = e.reason;
             _log(t, TripOutcome.failed);
+          case StopKind.interrupted:
+            // Not logged yet: it may still finish.
+            t.stage = TransferStage.interrupted;
+            t.reason = t.sending
+                ? e.reason
+                : '${e.reason} What arrived is kept, and it continues when ${t.peer.name} sends again.';
+            t._update();
+            notifyListeners();
         }
       case ServerStarted() || ServerFailed():
         break;
     }
+  }
+
+  void _roll(Transfer t) {
+    t
+      ..stage = TransferStage.rolling
+      ..reason = null
+      .._fresh = true;
+    t.meter.restart(t.bytes);
+    t._update();
+    notifyListeners();
   }
 
   void _log(Transfer t, TripOutcome outcome) {
@@ -411,6 +588,8 @@ class TransferHub extends ChangeNotifier {
   @override
   void dispose() {
     _sub.cancel();
+    lan.removeListener(_onLan);
+    _autoAccepted.close();
     super.dispose();
   }
 }

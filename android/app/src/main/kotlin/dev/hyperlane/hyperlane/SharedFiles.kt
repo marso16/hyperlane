@@ -2,7 +2,9 @@ package dev.hyperlane.hyperlane
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
@@ -36,8 +38,55 @@ class SharedFiles(private val context: Context) {
         }
     }
 
-    private fun openOne(uri: Uri): Map<String, Any>? {
-        val name = displayName(uri)
+    /**
+     * Opens every file under a folder picked with the system's folder picker,
+     * keeping the folder structure in each file's name, e.g.
+     * `Camera/2026/IMG_1.jpg`. Each open file holds a descriptor, so very
+     * large folders are cut at [limit] files. Blocking.
+     */
+    fun openTree(tree: Uri): Map<String, Any> {
+        val limit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) 10000 else 800
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val rootName = displayName(DocumentsContract.buildDocumentUriUsingTree(tree, rootId))
+            .ifBlank { "folder" }
+        val out = mutableListOf<Map<String, Any>>()
+        var skipped = 0
+
+        fun walk(docId: String, rel: String, depth: Int) {
+            if (depth > 32) return
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            val columns = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            )
+            context.contentResolver.query(children, columns, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = (c.getString(1) ?: "file").replace(Regex("[/\\\\]"), "_")
+                    val path = "$rel/$name"
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        walk(id, path, depth + 1)
+                    } else if (out.size >= limit) {
+                        skipped++
+                    } else {
+                        val opened = try {
+                            openOne(DocumentsContract.buildDocumentUriUsingTree(tree, id), path)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (opened != null) out.add(opened) else skipped++
+                    }
+                }
+            }
+        }
+
+        walk(rootId, rootName, 0)
+        return mapOf("files" to out, "skipped" to skipped)
+    }
+
+    private fun openOne(uri: Uri, relativeName: String? = null): Map<String, Any>? {
+        val name = relativeName ?: displayName(uri)
         val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
         val size = pfd.statSize
         if (size >= 0 && seekable(pfd)) {
@@ -57,7 +106,7 @@ class SharedFiles(private val context: Context) {
         pfd.close()
 
         val dir = cacheDir.apply { mkdirs() }
-        val out = File(dir, "${System.nanoTime()}-${name.replace(Regex("[/\\\\]"), "_")}")
+        val out = File(dir, "${System.nanoTime()}-${name.substringAfterLast('/').replace(Regex("[/\\\\]"), "_")}")
         val input = context.contentResolver.openInputStream(uri) ?: return null
         input.use { src -> out.outputStream().use { dst -> src.copyTo(dst, 1 shl 20) } }
         return mapOf("path" to out.absolutePath, "name" to name, "size" to out.length())

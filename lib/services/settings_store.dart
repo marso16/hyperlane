@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +17,7 @@ class SettingsStore extends ChangeNotifier {
   static const _kName = 'device.name';
   static const _kSaveDir = 'transfer.saveDir';
   static const _kStreams = 'transfer.streams';
+  static const _kTrusted = 'transfer.trusted';
 
   ThemeMode themeMode = ThemeMode.dark;
 
@@ -25,6 +28,10 @@ class SettingsStore extends ChangeNotifier {
   String? saveDir;
 
   int streams = Hl.defaultStreams;
+
+  /// Devices whose files are accepted without asking: device id to the name
+  /// it had when trusted.
+  Map<String, String> trusted = {};
 
   SharedPreferences? _prefs;
 
@@ -39,9 +46,40 @@ class SettingsStore extends ChangeNotifier {
       deviceName = _clean(prefs.getString(_kName));
       saveDir = _clean(prefs.getString(_kSaveDir));
       streams = (prefs.getInt(_kStreams) ?? Hl.defaultStreams).clamp(minStreams, maxStreams);
+      trusted = _decodeTrusted(prefs.getString(_kTrusted));
     } catch (_) {
       // No storage (tests, or a broken prefs file): keep the defaults.
     }
+    notifyListeners();
+  }
+
+  static Map<String, String> _decodeTrusted(String? raw) {
+    if (raw == null) return {};
+    try {
+      final m = jsonDecode(raw);
+      if (m is! Map) return {};
+      return {
+        for (final e in m.entries)
+          if (e.key is String && (e.key as String).isNotEmpty && e.value is String) e.key as String: e.value as String,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  bool isTrusted(String deviceId) => deviceId.isNotEmpty && trusted.containsKey(deviceId);
+
+  /// Accept files from [deviceId] without asking from now on.
+  void trust(String deviceId, String name) {
+    if (deviceId.isEmpty) return;
+    trusted = {...trusted, deviceId: name};
+    _prefs?.setString(_kTrusted, jsonEncode(trusted));
+    notifyListeners();
+  }
+
+  void untrust(String deviceId) {
+    trusted = {...trusted}..remove(deviceId);
+    _prefs?.setString(_kTrusted, jsonEncode(trusted));
     notifyListeners();
   }
 

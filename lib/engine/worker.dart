@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:path/path.dart' as p;
+
 import '../core/errors.dart';
 import '../core/protocol.dart';
 import '../core/receiver.dart';
+import '../core/resume.dart';
 import '../core/sender.dart';
 import 'messages.dart';
 
@@ -27,15 +30,43 @@ void engineMain(SendPort ui) {
 /// Runs the transfer server and all sends. Lives in the engine isolate, but
 /// has no isolate code of its own, so tests can also run it directly.
 class EngineWorker {
-  EngineWorker(this.emit, {this.tick = const Duration(milliseconds: 250)});
+  EngineWorker(
+    this.emit, {
+    this.tick = const Duration(milliseconds: 250),
+    this.retryDelays = defaultRetryDelays,
+    this.heartbeat = Heartbeat.every,
+    this.lostAfter = Heartbeat.lost,
+  });
 
   final void Function(EngineEvent event) emit;
 
   /// How often progress snapshots go out.
   final Duration tick;
 
+  /// Waits between reconnect attempts after a dropped connection. About a
+  /// minute and a half in all; then the send waits for the user.
+  final List<Duration> retryDelays;
+
+  static const defaultRetryDelays = [
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 15),
+    Duration(seconds: 15),
+    Duration(seconds: 15),
+    Duration(seconds: 15),
+    Duration(seconds: 15),
+  ];
+
+  final Duration heartbeat;
+  final Duration lostAfter;
+
   TransferServer? _server;
-  final _sends = <String, SendTask>{};
+  final _sends = <String, _Outgoing>{};
+
+  /// Interrupted sends waiting for the user to resume or cancel.
+  final _parked = <String, _Outgoing>{};
   final _receives = <String, ReceiveSession>{};
   final _pending = <String, Completer<ReceiveDecision>>{};
   final _tracks = <String, _Track>{};
@@ -43,19 +74,46 @@ class EngineWorker {
 
   void handle(EngineCommand c) {
     switch (c) {
-      case StartServer(:final me, :final port):
-        _startServer(me, port);
+      case StartServer(:final me, :final port, :final stateDir):
+        _startServer(me, port, stateDir);
       case SetIdentity(:final me):
         _server?.me = me;
       case StartSend():
         _startSend(c);
+      case ResumeSend(:final id, :final host, :final port):
+        final out = _parked.remove(id);
+        if (out == null) return;
+        if (host != null) out.host = host;
+        if (port != null) out.port = port;
+        _sends[id] = out;
+        emit(TransferReconnecting(id, 0));
+        _runSend(out, resume: true);
+      case RetargetSend(:final id, :final host, :final port):
+        final out = _sends[id] ?? _parked[id];
+        if (out == null || (out.host == host && out.port == port)) return;
+        out
+          ..host = host
+          ..port = port;
+        out.wake(); // try the new address now
+      case DiscardTransfer(:final id):
+        _server?.discard(id);
       case AnswerOffer(:final id, :final saveDir):
         final waiting = _pending.remove(id);
         waiting?.complete(saveDir == null
             ? const ReceiveDecision.decline()
             : ReceiveDecision.accept(saveDir));
       case CancelTransfer(:final id):
-        _sends[id]?.cancel();
+        final out = _sends[id];
+        if (out != null) {
+          out.cancelled = true;
+          out.task?.cancel();
+          out.wake();
+        }
+        final parked = _parked.remove(id);
+        if (parked != null) {
+          _forget(parked);
+          emit(TransferStopped(id, StopKind.cancelled, 'Cancelled.'));
+        }
         _receives[id]?.cancel('The receiver cancelled the transfer.');
         _pending.remove(id)?.complete(const ReceiveDecision.decline());
       case ShutdownEngine():
@@ -66,8 +124,11 @@ class EngineWorker {
   Future<void> shutdown() async {
     _ticker?.cancel();
     for (final s in _sends.values) {
-      s.cancel();
+      s.cancelled = true;
+      s.task?.cancel();
+      s.wake();
     }
+    _parked.clear();
     for (final w in _pending.values) {
       w.complete(const ReceiveDecision.decline());
     }
@@ -78,12 +139,19 @@ class EngineWorker {
 
   // ------------------------------------------------------------- receiving
 
-  Future<void> _startServer(PeerInfo me, int port) async {
+  Future<void> _startServer(PeerInfo me, int port, String? stateDir) async {
     if (_server != null) {
       emit(ServerStarted(_server!.port!));
       return;
     }
-    final server = TransferServer(me: me, onOffer: _onOffer, onSession: _onSession);
+    final server = TransferServer(
+      me: me,
+      onOffer: _onOffer,
+      onSession: _onSession,
+      store: stateDir == null ? null : ResumeStore(p.join(stateDir, 'resume')),
+      heartbeat: heartbeat,
+      lostAfter: lostAfter,
+    );
     try {
       int bound;
       try {
@@ -120,9 +188,17 @@ class EngineWorker {
   void _onSession(ReceiveSession session) {
     final id = session.offer.sessionId;
     final track = _track(id, [for (final f in session.offer.files) f.size]);
+    track.add(session.have.segments);
     _receives[id] = session;
     session.onChunk = track.add;
-    emit(TransferRolling(id));
+    emit(session.resumed
+        ? TransferResumed(
+            id: id,
+            from: session.offer.from,
+            files: session.offer.files,
+            saveDir: session.saveDir,
+          )
+        : TransferRolling(id));
     session.result.then(
       (r) {
         _flush(id);
@@ -137,34 +213,91 @@ class EngineWorker {
         _flush(id);
         emit(TransferStopped(
           id,
-          e is TransferCancelled ? StopKind.cancelled : StopKind.failed,
+          switch (e) {
+            TransferCancelled() => StopKind.cancelled,
+            TransferInterrupted() => StopKind.interrupted,
+            _ => StopKind.failed,
+          },
           '$e',
         ));
       },
     ).whenComplete(() {
-      _receives.remove(id);
-      _tracks.remove(id);
+      // A resumed session under the same id may already have taken over.
+      if (_receives[id] == session) {
+        _receives.remove(id);
+        _tracks.remove(id);
+      }
     });
   }
 
   // --------------------------------------------------------------- sending
 
-  Future<void> _startSend(StartSend c) async {
-    final track = _track(c.id, [for (final i in c.items) i.size]);
-    final task = SendTask(
-      host: InternetAddress(c.host),
-      port: c.port,
-      items: c.items,
-      me: c.me,
-      streams: c.streams,
-      onAccepted: () => emit(TransferRolling(c.id)),
-      onChunk: track.add,
-    );
-    _sends[c.id] = task;
+  void _startSend(StartSend c) {
+    final out = _Outgoing(c);
+    _sends[c.id] = out;
+    _runSend(out, resume: false);
+  }
+
+  /// Runs a send, reconnecting by itself after a dropped connection.
+  Future<void> _runSend(_Outgoing out, {required bool resume}) async {
+    final c = out.command;
+    var again = resume;
+    var attempt = 0;
     try {
-      final r = await task.run();
-      _flush(c.id);
-      emit(TransferCompleted(id: c.id, bytes: r.bytes, elapsed: r.elapsed, savedPaths: const []));
+      while (true) {
+        final track = _track(c.id, [for (final i in c.items) i.size]);
+        final task = SendTask(
+          host: InternetAddress(out.host),
+          port: out.port,
+          items: c.items,
+          me: c.me,
+          streams: c.streams,
+          sessionId: out.sessionId,
+          resume: again,
+          heartbeat: heartbeat,
+          lostAfter: lostAfter,
+          onAccepted: () {
+            attempt = 0;
+            emit(TransferRolling(c.id));
+          },
+          onHave: track.add,
+          onChunk: track.add,
+        );
+        out.task = task;
+        if (out.cancelled) task.cancel();
+        try {
+          final r = await task.run();
+          _flush(c.id);
+          emit(TransferCompleted(id: c.id, bytes: r.bytes, elapsed: r.elapsed, savedPaths: const []));
+          return;
+        } on TransferInterrupted catch (e) {
+          _flush(c.id);
+          if (out.cancelled) {
+            _forget(out);
+            emit(TransferStopped(c.id, StopKind.cancelled, 'Cancelled.'));
+            return;
+          }
+          if (attempt >= retryDelays.length) {
+            _parked[c.id] = out;
+            emit(TransferStopped(
+              c.id,
+              StopKind.interrupted,
+              '${task.accepted || again ? 'The connection dropped' : e.reason} and did not come back. '
+              'What arrived is kept: resume once both devices are on the network again.',
+            ));
+            return;
+          }
+          emit(TransferReconnecting(c.id, attempt + 1));
+          await out.sleep(retryDelays[attempt]);
+          attempt++;
+          if (out.cancelled) {
+            _forget(out);
+            emit(TransferStopped(c.id, StopKind.cancelled, 'Cancelled.'));
+            return;
+          }
+          again = true;
+        }
+      }
     } on OfferDeclined catch (e) {
       emit(TransferStopped(c.id, StopKind.declined, '$e'));
     } on TransferCancelled catch (e) {
@@ -183,9 +316,22 @@ class EngineWorker {
       _flush(c.id);
       emit(TransferStopped(c.id, StopKind.failed, '$e'));
     } finally {
-      _sends.remove(c.id);
-      _tracks.remove(c.id);
+      if (_sends[c.id] == out) _sends.remove(c.id);
+      if (!_parked.containsKey(c.id)) _tracks.remove(c.id);
     }
+  }
+
+  /// Tells the receiver, if it can be reached, to drop the partial files of
+  /// a send the user gave up on.
+  void _forget(_Outgoing out) {
+    unawaited(() async {
+      try {
+        final s = await Socket.connect(out.host, out.port, timeout: const Duration(seconds: 3));
+        s.add(encodeJsonFrame({'t': 'forget', 'sid': out.sessionId, 'from': out.command.me.toJson()}));
+        await s.flush();
+        s.destroy();
+      } catch (_) {}
+    }());
   }
 
   // -------------------------------------------------------------- progress
@@ -212,6 +358,38 @@ class EngineWorker {
     final t = _tracks[id];
     if (t == null || !t.dirty) return;
     emit(t.snapshot(id));
+  }
+}
+
+/// A send across reconnect attempts.
+class _Outgoing {
+  _Outgoing(this.command)
+      : host = command.host,
+        port = command.port,
+        sessionId = isValidId(command.id) ? command.id : newId();
+
+  final StartSend command;
+
+  /// Stays the same across attempts, so the receiver recognises it.
+  final String sessionId;
+  String host;
+  int port;
+  SendTask? task;
+  bool cancelled = false;
+  Completer<void>? _nap;
+
+  /// Waits [d], or less if [wake] is called.
+  Future<void> sleep(Duration d) {
+    final nap = _nap = Completer<void>();
+    final t = Timer(d, () {
+      if (!nap.isCompleted) nap.complete();
+    });
+    return nap.future.whenComplete(t.cancel);
+  }
+
+  void wake() {
+    final nap = _nap;
+    if (nap != null && !nap.isCompleted) nap.complete();
   }
 }
 

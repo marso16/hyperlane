@@ -8,6 +8,7 @@ import 'byte_reader.dart';
 import 'errors.dart';
 import 'file_names.dart';
 import 'protocol.dart';
+import 'resume.dart';
 import 'xxh64.dart';
 
 /// A transfer someone wants to send to this device.
@@ -56,22 +57,48 @@ class ReceiveResult {
 
 typedef OfferHandler = Future<ReceiveDecision> Function(IncomingOffer offer);
 
+/// How often each side says "still here" on the control connection while a
+/// transfer runs, and how long a silence means the link is gone.
+abstract final class Heartbeat {
+  static const every = Duration(seconds: 5);
+  static const lost = Duration(seconds: 20);
+}
+
 /// Listens for incoming transfers.
 class TransferServer {
-  TransferServer({required this.me, required this.onOffer, this.onSession});
+  TransferServer({
+    required this.me,
+    required this.onOffer,
+    this.onSession,
+    this.store,
+    this.heartbeat = Heartbeat.every,
+    this.lostAfter = Heartbeat.lost,
+  });
 
   /// Who this device says it is. Can change while running (device renamed).
   PeerInfo me;
 
-  /// Asked for every incoming offer (usually shows the accept dialog).
+  /// Asked for every new incoming offer (usually shows the accept dialog).
+  /// Not asked when a sender continues a transfer that was already accepted.
   final OfferHandler onOffer;
 
-  /// Called once an offer is accepted, before any file is created, so the
-  /// caller can attach progress listeners.
+  /// Called once an offer is accepted and its files are ready, before any
+  /// data arrives, so the caller can attach progress listeners.
   final void Function(ReceiveSession session)? onSession;
+
+  /// Where unfinished receives are kept, so they can resume. Without it a
+  /// dropped connection loses what arrived.
+  final ResumeStore? store;
+
+  final Duration heartbeat;
+  final Duration lostAfter;
 
   ServerSocket? _server;
   final _sessions = <String, ReceiveSession>{};
+
+  /// Lower-cased target paths of every running receive, so two transfers
+  /// of `photo.jpg` into one folder never pick the same name.
+  final _reserved = <String>{};
 
   int? get port => _server?.port;
 
@@ -80,6 +107,7 @@ class TransferServer {
     final server = await ServerSocket.bind(address ?? InternetAddress.anyIPv4, port);
     _server = server;
     server.listen(_handle, onError: (Object _) {});
+    unawaited(store?.prune());
     return server.port;
   }
 
@@ -87,8 +115,18 @@ class TransferServer {
     await _server?.close();
     _server = null;
     for (final s in _sessions.values.toList()) {
-      s.cancel('Receiver stopped');
+      await s.interrupt('This device stopped receiving.');
     }
+  }
+
+  /// Drops an interrupted receive and its partial files.
+  Future<void> discard(String sid) async {
+    final live = _sessions[sid];
+    if (live != null) {
+      live.cancel('The receiver cancelled the transfer.');
+      return;
+    }
+    await store?.delete(sid, withParts: true);
   }
 
   Future<void> _handle(Socket socket) async {
@@ -111,12 +149,25 @@ class TransferServer {
           final session = _sessions[hello['sid']];
           if (session == null) throw const ProtocolException('unknown session');
           await session._serveData(socket, reader);
+        case 'forget':
+          // A sender gave up on an interrupted transfer.
+          await _forget(hello);
+          socket.destroy();
         default:
           throw const ProtocolException('unknown greeting');
       }
     } catch (_) {
       socket.destroy();
     }
+  }
+
+  Future<void> _forget(Map<String, Object?> msg) async {
+    final sid = msg['sid'];
+    final s = store;
+    if (!isValidId(sid) || s == null || _sessions.containsKey(sid)) return;
+    final m = await s.meta(sid as String);
+    if (m == null || m.complete || m.peerId != PeerInfo.fromJson(msg['from']).id) return;
+    await s.delete(sid, withParts: true);
   }
 
   Future<void> _handleOffer(
@@ -135,39 +186,90 @@ class TransferServer {
       return;
     }
     final sid = msg['sid'];
-    if (!isValidId(sid) || _sessions.containsKey(sid)) {
-      throw const ProtocolException('bad session id');
-    }
+    if (!isValidId(sid)) throw const ProtocolException('bad session id');
     final rawFiles = msg['files'];
     if (rawFiles is! List || rawFiles.length > Hl.maxFiles) {
       throw const ProtocolException('bad file list');
     }
+    final from = PeerInfo.fromJson(msg['from']);
+    final files = rawFiles.map(OfferFile.fromJson).toList(growable: false);
+    final wantsResume = msg['resume'] == true;
+    final ticks = msg['tick'] == true;
+
+    // The sender is continuing a session this side still thinks is running:
+    // the old connection is dead, it just has not noticed yet.
+    final old = _sessions[sid];
+    if (old != null) {
+      if (!wantsResume || old.offer.from.id != from.id) {
+        throw const ProtocolException('bad session id');
+      }
+      await old.interrupt('The connection dropped.');
+    }
+
+    ResumeState? state;
+    final s = store;
+    if (wantsResume && s != null && from.id.isNotEmpty) {
+      final m = await s.meta(sid as String);
+      if (m != null && m.complete && m.peerId == from.id && m.fingerprint == filesFingerprint(files)) {
+        // Everything arrived already; only the final "done" got lost.
+        final all = HaveMap([for (final f in files) f.size]);
+        for (var i = 0; i < files.length; i++) {
+          all.files[i] = ByteRanges.full(files[i].size);
+        }
+        socket.add(encodeJsonFrame({'t': 'accept', 'have': all.toJson()}));
+        socket.add(encodeJsonFrame({'t': 'done'}));
+        await socket.flush();
+        socket.destroy();
+        return;
+      }
+      state = await s.load(sid, files);
+      if (state != null && state.meta.peerId != from.id) state = null;
+    }
+
     final offer = IncomingOffer(
       sessionId: sid as String,
-      from: PeerInfo.fromJson(msg['from']),
-      files: rawFiles.map(OfferFile.fromJson).toList(growable: false),
+      from: from,
+      files: files,
       address: socket.remoteAddress,
     );
-
-    final session = ReceiveSession._(offer, socket);
+    final session = ReceiveSession._(this, offer, socket, ticks: ticks);
     _sessions[sid] = session;
     try {
       unawaited(session._watchControl(reader));
-      final decision = await Future.any([
-        onOffer(offer),
-        offer.withdrawn.then((_) => const ReceiveDecision.decline()),
-      ]);
-      if (session._finished) return; // sender gave up while we were deciding
-      if (!decision.accepted) {
-        session._finished = true;
-        socket.add(encodeJsonFrame({'t': 'decline'}));
-        await socket.flush();
-        return;
+      if (state != null) {
+        // Accepted before: carry on without asking again.
+        session.resumed = true;
+        await session._continue(state, adopt: false);
+      } else {
+        final decision = await Future.any([
+          onOffer(offer),
+          offer.withdrawn.then((_) => const ReceiveDecision.decline()),
+        ]);
+        if (session._finished) return; // sender gave up while we were deciding
+        if (!decision.accepted) {
+          session._finished = true;
+          socket.add(encodeJsonFrame({'t': 'decline'}));
+          await socket.flush();
+          return;
+        }
+        // The same files from the same device were cut off earlier (the
+        // sender's app restarted, say): pick up those partial files.
+        final match = await s?.findMatch(from.id, files);
+        final root = p.normalize(p.absolute(decision.saveDir!));
+        if (match != null && match.targets.every((t) => isInside(root, t))) {
+          await session._continue(match, adopt: true);
+        } else {
+          await session._prepare(root);
+        }
       }
       onSession?.call(session);
-      await session._prepare(decision.saveDir!);
-      socket.add(encodeJsonFrame({'t': 'accept'}));
+      socket.add(encodeJsonFrame({
+        't': 'accept',
+        'tick': true,
+        if (session.have.bytes > 0) 'have': session.have.toJson(),
+      }));
       await socket.flush();
+      session._startRolling();
       await session._checkComplete();
       await session.result.catchError((_) => const ReceiveResult(
             savedPaths: [],
@@ -175,33 +277,56 @@ class TransferServer {
             elapsed: Duration.zero,
           ));
     } catch (e) {
-      session._abort(e.toString(), notifySender: true);
+      session._abort(diskFullMessage(e) ?? e.toString(), notifySender: true);
     } finally {
-      _sessions.remove(sid);
+      if (_sessions[sid] == session) _sessions.remove(sid);
+      session._release();
       socket.destroy();
     }
   }
 }
 
+enum _End { cancelled, failed, interrupted }
+
 /// One accepted incoming transfer.
 class ReceiveSession {
-  ReceiveSession._(this.offer, this._control) {
+  ReceiveSession._(this._server, this.offer, this._control, {required this.ticks}) {
     _done.future.ignore(); // listeners are optional
   }
 
+  final TransferServer _server;
   final IncomingOffer offer;
   final Socket _control;
+
+  /// The sender says "still here" every few seconds once data flows.
+  final bool ticks;
+
   final _clock = Stopwatch();
   final _done = Completer<ReceiveResult>();
   final _completedJobs = <int>{};
   final _dataSockets = <Socket>{};
+  final _reservedHere = <String>[];
   late final List<_FileSink> _sinks;
   late final List<int> _sizes;
+  late HaveMap have = HaveMap([for (final f in offer.files) f.size]);
+  ResumeMeta? _meta;
   int _received = 0;
   bool _finished = false;
+  bool _prepared = false;
+  bool _haveDirty = false;
+  Timer? _timer;
+  DateTime _lastHeard = DateTime.now();
 
-  /// Called with the running byte count after each verified chunk.
-  void Function(int received)? onProgress;
+  /// Chunks being written right now, and who waits for them to finish.
+  int _writing = 0;
+  Completer<void>? _drained;
+  Future<void> _saving = Future.value();
+
+  /// True when this continues a transfer accepted earlier, without asking.
+  bool resumed = false;
+
+  /// The folder the files go to.
+  String? saveDir;
 
   /// Called with the file ranges of each verified, written chunk.
   void Function(List<Segment> segments)? onChunk;
@@ -209,48 +334,139 @@ class ReceiveSession {
   int get received => _received;
   int get total => offer.totalBytes;
 
-  /// Completes with the saved paths, or fails with [TransferCancelled] or
-  /// [TransferFailed].
+  /// Completes with the saved paths, or fails with [TransferCancelled],
+  /// [TransferFailed] or [TransferInterrupted].
   Future<ReceiveResult> get result => _done.future;
 
   /// Stops the transfer and deletes partial files.
   void cancel([String reason = 'Cancelled']) =>
-      _abort(reason, notifySender: true, failed: false);
+      _abort(reason, notifySender: true, end: _End.cancelled);
 
-  Future<void> _prepare(String saveDir) async {
-    final root = p.normalize(p.absolute(saveDir));
+  /// Stops the transfer but keeps what arrived, so the sender can continue
+  /// it later. Completes once the resume record is saved.
+  Future<void> interrupt(String reason) {
+    _abort(reason, end: _End.interrupted);
+    return _saving;
+  }
+
+  // ------------------------------------------------------------- preparing
+
+  Future<void> _prepare(String root) async {
     await Directory(root).create(recursive: true);
-    final taken = <String>{};
-    final sinks = <_FileSink>[];
+    final targets = <String>[];
     for (final f in offer.files) {
-      final target = uniquePath(root, sanitizeRelativePath(f.path), taken: taken);
+      final target = uniquePath(root, sanitizeRelativePath(f.path), taken: _server._reserved);
+      _reservedHere.add(target.toLowerCase());
       if (!isInside(root, target)) throw TransferFailed('Unsafe path: ${f.path}');
       await Directory(p.dirname(target)).create(recursive: true);
-      final sink = _FileSink(target, f.size);
-      await sink.prepare();
-      sinks.add(sink);
+      targets.add(target);
     }
-    _sinks = sinks;
-    _sizes = offer.files.map((f) => f.size).toList(growable: false);
+    saveDir = root;
+    await _open(targets, root);
+  }
+
+  /// Continues from saved state: the same session ([adopt] false), or an
+  /// older session of the same files ([adopt] true).
+  Future<void> _continue(ResumeState state, {required bool adopt}) async {
+    have = state.have;
+    for (var i = 0; i < offer.files.length; i++) {
+      final size = offer.files[i].size;
+      final ranges = have.files[i];
+      if (ranges.coversAll(size) || ranges.isEmpty) continue;
+      // Trust the record only as far as the partial file really reaches.
+      final part = File('${state.targets[i]}${ResumeStore.partSuffix}');
+      final reach = ranges.toList().last;
+      if (!await part.exists() || await part.length() < reach) have.files[i] = ByteRanges();
+    }
+    for (final t in state.targets) {
+      final key = t.toLowerCase();
+      if (_server._reserved.add(key)) _reservedHere.add(key);
+    }
+    final dir = state.meta.saveDir.isNotEmpty
+        ? state.meta.saveDir
+        : (state.targets.isEmpty ? '' : p.dirname(state.targets.first));
+    saveDir = dir;
+    if (adopt) await _server.store?.delete(state.meta.sid);
+    await _open(state.targets, dir);
+  }
+
+  Future<void> _open(List<String> targets, String dir) async {
+    _sizes = [for (final f in offer.files) f.size];
+    _sinks = [
+      for (var i = 0; i < targets.length; i++)
+        _FileSink(targets[i], _sizes[i], written: have.files[i].covered),
+    ];
+    for (final sink in _sinks) {
+      await sink.prepare();
+    }
+    _received = have.bytes;
+    _meta = ResumeMeta(
+      sid: offer.sessionId,
+      peerId: offer.from.id,
+      fingerprint: filesFingerprint(offer.files),
+      count: offer.files.length,
+      created: DateTime.now(),
+      saveDir: dir,
+    );
+    final store = _server.store;
+    if (store != null && offer.from.id.isNotEmpty) await store.create(_meta!, targets, have);
+    _prepared = true;
     _clock.start();
   }
+
+  void _startRolling() {
+    if (_finished) return;
+    _lastHeard = DateTime.now();
+    _timer = Timer.periodic(_server.heartbeat, (_) {
+      if (_finished) return;
+      if (ticks) {
+        try {
+          _control.add(encodeJsonFrame({'t': 'tick'}));
+        } catch (_) {}
+        if (DateTime.now().difference(_lastHeard) > _server.lostAfter) {
+          _abort('The connection to ${offer.from.name} dropped.', end: _End.interrupted);
+          return;
+        }
+      }
+      if (_haveDirty) _save();
+    });
+  }
+
+  void _save() {
+    final store = _server.store;
+    final meta = _meta;
+    if (store == null || meta == null || offer.from.id.isEmpty) return;
+    _haveDirty = false;
+    _saving = _saving.then((_) => store.saveHave(meta.sid, have)).catchError((Object _) {});
+  }
+
+  void _release() {
+    _server._reserved.removeAll(_reservedHere);
+    _reservedHere.clear();
+  }
+
+  // ------------------------------------------------------------ receiving
 
   Future<void> _watchControl(ByteReader reader) async {
     try {
       while (true) {
         final m = await readJsonFrame(reader);
+        _lastHeard = DateTime.now();
         if (m['t'] == 'cancel') {
-          _abort('The sender cancelled the transfer.', failed: false);
+          _abort('The sender cancelled the transfer.', end: _End.cancelled);
           return;
         }
       }
     } catch (_) {
-      _abort('The sender disconnected.');
+      _abort(
+        _prepared ? 'The connection to ${offer.from.name} dropped.' : 'The sender disconnected.',
+        end: _End.interrupted,
+      );
     }
   }
 
   Future<void> _serveData(Socket socket, ByteReader reader) async {
-    if (_finished) throw const ProtocolException('session closed');
+    if (_finished || !_prepared) throw const ProtocolException('session closed');
     _dataSockets.add(socket);
     var buf = Uint8List(0);
     try {
@@ -266,13 +482,24 @@ class ReceiveSession {
           continue;
         }
         if (_completedJobs.add(ch.jobId)) {
-          var o = 0;
-          for (final s in ch.segments) {
-            await _sinks[s.fileIndex].write(s.offset, buf, o, s.length);
-            o += s.length;
+          _writing++;
+          try {
+            var o = 0;
+            for (final s in ch.segments) {
+              await _sinks[s.fileIndex].write(s.offset, buf, o, s.length);
+              o += s.length;
+            }
+            // Recorded only once written, so a saved record never claims
+            // bytes that are not on disk.
+            for (final s in ch.segments) {
+              have.files[s.fileIndex].add(s.offset, s.length);
+            }
+            _haveDirty = true;
+            _received += ch.dataLength;
+          } finally {
+            _writing--;
+            if (_writing == 0) _drained?.complete();
           }
-          _received += ch.dataLength;
-          onProgress?.call(_received);
           onChunk?.call(ch.segments);
         }
         socket.add(encodeAck(ch.jobId, AckStatus.ok));
@@ -280,6 +507,10 @@ class ReceiveSession {
       }
     } on ConnectionClosed {
       // The sender closes data connections when its queue is empty.
+    } on SocketException {
+      _abort('The connection to ${offer.from.name} dropped.', end: _End.interrupted);
+    } on FileSystemException catch (e) {
+      _abort(diskFullMessage(e) ?? 'Could not save a file: ${e.message} (${e.path})', notifySender: true);
     } catch (e) {
       _abort('Receive failed: $e', notifySender: true);
     } finally {
@@ -289,10 +520,20 @@ class ReceiveSession {
   }
 
   Future<void> _checkComplete() async {
-    if (_finished || _received < total) return;
+    if (_finished || !_prepared || _received < total) return;
     if (_sinks.any((s) => !s.done)) return;
     _finished = true;
+    _timer?.cancel();
     _clock.stop();
+    _release();
+    final store = _server.store;
+    final meta = _meta;
+    if (store != null && meta != null && offer.from.id.isNotEmpty) {
+      // Marked before saying "done", so a sender that misses the "done"
+      // and comes back is told it is finished instead of asked again.
+      _saving = _saving.then((_) => store.markComplete(meta)).catchError((Object _) {});
+      await _saving;
+    }
     try {
       _control.add(encodeJsonFrame({'t': 'done'}));
       await _control.flush();
@@ -306,10 +547,15 @@ class ReceiveSession {
     ));
   }
 
-  void _abort(String reason, {bool notifySender = false, bool failed = true}) {
+  void _abort(String reason, {bool notifySender = false, _End end = _End.failed}) {
     if (_finished) return;
     _finished = true;
+    _timer?.cancel();
+    _release();
     if (!offer._withdrawn.isCompleted) offer._withdrawn.complete(reason);
+    // Without a record there is nothing to resume from.
+    final keep = end == _End.interrupted && _prepared && _server.store != null && offer.from.id.isNotEmpty;
+    if (end == _End.interrupted && !keep) end = _End.failed;
     if (notifySender) {
       try {
         _control.add(encodeJsonFrame({'t': 'cancel', 'why': reason}));
@@ -318,32 +564,50 @@ class ReceiveSession {
     for (final s in _dataSockets) {
       s.destroy();
     }
-    if (_clock.isRunning) {
-      for (final s in _sinks) {
-        unawaited(s.discard());
+    if (_prepared) {
+      if (keep) {
+        for (final s in _sinks) {
+          unawaited(s.close());
+        }
+        // Save once the chunk being written (if any) is on disk.
+        final drained = _writing == 0 ? Future<void>.value() : (_drained = Completer<void>()).future;
+        _saving = _saving.then((_) => drained);
+        _save();
+      } else {
+        for (final s in _sinks) {
+          unawaited(s.discard());
+        }
+        final store = _server.store;
+        if (store != null) {
+          _saving = _saving.then((_) => store.delete(offer.sessionId)).catchError((Object _) {});
+        }
       }
     }
     // Let the cancel frame go out before the control socket is torn down.
     Future<void>.delayed(const Duration(milliseconds: 200), _control.destroy);
-    _done.completeError(
-      failed ? TransferFailed(reason) : TransferCancelled(reason),
-    );
+    _done.completeError(switch (end) {
+      _End.cancelled => TransferCancelled(reason),
+      _End.interrupted => TransferInterrupted(reason),
+      _ => TransferFailed(reason),
+    });
   }
 }
 
 /// Writes one incoming file. Writes are serialized through a single handle,
 /// so parallel connections never fight over the same file (Windows locks).
 class _FileSink {
-  _FileSink(this.finalPath, this.size);
+  // ignore: prefer_initializing_formals
+  _FileSink(this.finalPath, this.size, {int written = 0}) : _written = written;
 
   String finalPath;
   final int size;
-  int _written = 0;
+  int _written;
   RandomAccessFile? _raf;
   Future<void> _tail = Future.value();
   bool done = false;
+  bool _closed = false;
 
-  String get partPath => '$finalPath.hlpart';
+  String get partPath => '$finalPath${ResumeStore.partSuffix}';
 
   Future<void> _serial(Future<void> Function() action) {
     final next = _tail.then((_) => action());
@@ -353,16 +617,18 @@ class _FileSink {
 
   Future<void> prepare() async {
     if (size == 0) {
-      await File(finalPath).create();
+      final f = File(finalPath);
+      if (!await f.exists()) await f.create();
       done = true;
-      return;
+    } else if (_written >= size) {
+      done = true; // finished in an earlier run
     }
-    final stale = File(partPath);
-    if (await stale.exists()) await stale.delete();
   }
 
   Future<void> write(int offset, Uint8List buf, int start, int length) {
     return _serial(() async {
+      // Closed for a resume: refuse, so nothing is recorded that was not written.
+      if (_closed) throw const FileSystemException('closed for resume');
       // FileMode.append opens read/write without truncating; setPosition then
       // allows writing at any offset, so chunks may arrive in any order.
       final raf = _raf ??= await File(partPath).open(mode: FileMode.append);
@@ -372,20 +638,31 @@ class _FileSink {
       if (_written >= size) {
         await raf.close();
         _raf = null;
-        await _finish();
+        _finish();
       }
     });
   }
 
-  Future<void> _finish() async {
+  /// Synchronous on purpose: no other receive in this isolate can slip in
+  /// between the name check and the rename.
+  void _finish() {
     var target = finalPath;
     if (FileSystemEntity.typeSync(target) != FileSystemEntityType.notFound) {
       // Something appeared with this name while we were receiving.
       target = uniquePath(p.dirname(target), [p.basename(target)]);
     }
-    await File(partPath).rename(target);
+    File(partPath).renameSync(target);
     finalPath = target;
     done = true;
+  }
+
+  /// Closes the file and keeps the partial data.
+  Future<void> close() {
+    _closed = true;
+    return _serial(() async {
+      await _raf?.close();
+      _raf = null;
+    });
   }
 
   Future<void> discard() {

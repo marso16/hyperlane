@@ -13,10 +13,13 @@ sealed class EngineCommand {
 }
 
 /// Opens the listening socket on [port], or any free port if it is taken.
+/// [stateDir] is the app's own folder, where unfinished receives are kept
+/// so they can resume.
 class StartServer extends EngineCommand {
-  const StartServer(this.me, this.port);
+  const StartServer(this.me, this.port, {this.stateDir});
   final PeerInfo me;
   final int port;
+  final String? stateDir;
 }
 
 /// The device was renamed.
@@ -48,6 +51,28 @@ class AnswerOffer extends EngineCommand {
   const AnswerOffer(this.id, this.saveDir);
   final String id;
   final String? saveDir;
+}
+
+/// Tries an interrupted send again, at [host]:[port] if the device moved.
+class ResumeSend extends EngineCommand {
+  const ResumeSend(this.id, {this.host, this.port});
+  final String id;
+  final String? host;
+  final int? port;
+}
+
+/// The device of a reconnecting send shows up at a new address.
+class RetargetSend extends EngineCommand {
+  const RetargetSend(this.id, this.host, this.port);
+  final String id;
+  final String host;
+  final int port;
+}
+
+/// Drops an interrupted receive and its partial files.
+class DiscardTransfer extends EngineCommand {
+  const DiscardTransfer(this.id);
+  final String id;
 }
 
 /// Stops a send or a receive, from this side.
@@ -105,6 +130,30 @@ class TransferRolling extends EngineEvent {
   final String id;
 }
 
+/// The connection dropped; the send tries again by itself ([attempt] counts
+/// from 1; 0 means the user asked to resume).
+class TransferReconnecting extends EngineEvent {
+  const TransferReconnecting(this.id, this.attempt);
+  final String id;
+  final int attempt;
+}
+
+/// A sender continued an interrupted receive. Accepted earlier, so nobody
+/// is asked again.
+class TransferResumed extends EngineEvent {
+  const TransferResumed({
+    required this.id,
+    required this.from,
+    required this.files,
+    required this.saveDir,
+  });
+
+  final String id;
+  final PeerInfo from;
+  final List<OfferFile> files;
+  final String? saveDir;
+}
+
 /// A progress snapshot, sent a few times per second while bytes move.
 class TransferProgress extends EngineEvent {
   const TransferProgress({
@@ -151,6 +200,10 @@ enum StopKind {
 
   /// Something broke.
   failed,
+
+  /// The connection dropped and did not come back in time. What arrived is
+  /// kept: a send can resume, a receive waits for the sender.
+  interrupted,
 }
 
 class TransferStopped extends EngineEvent {

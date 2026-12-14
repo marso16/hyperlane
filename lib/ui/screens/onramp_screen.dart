@@ -75,6 +75,24 @@ class OnRampScreen extends StatelessWidget {
   }
 
   Future<void> _pickFolder(BuildContext context) async {
+    final android = AndroidGlue.current;
+    if (android != null) {
+      try {
+        hub.setLoading(true);
+        final r = await android.pickFolder();
+        hub.setLoading(false);
+        if (r == null || !context.mounted) return;
+        if (r.added == 0) {
+          _say(context, 'That folder has no files to send.');
+        } else if (r.skipped > 0) {
+          _say(context, 'Loaded ${r.added} files. ${r.skipped} could not be opened or were over the limit.');
+        }
+      } catch (e) {
+        hub.setLoading(false);
+        if (context.mounted) _say(context, 'Could not open the folder: $e');
+      }
+      return;
+    }
     try {
       final uri = await FilePicker.pickDirectory(dialogTitle: 'Folder to send');
       if (uri == null) return;
@@ -147,15 +165,21 @@ class OnRampScreen extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
+                if (!desktop) ...[
+                  Expanded(
+                    child: SignPlate(
+                      style: PlateStyle.outline,
+                      onPressed: hub.loading ? null : () => _pickFiles(context, media: true),
+                      child: const Text('GALLERY'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: SignPlate(
                     style: PlateStyle.outline,
-                    onPressed: hub.loading
-                        ? null
-                        : desktop
-                            ? () => _pickFolder(context)
-                            : () => _pickFiles(context, media: true),
-                    child: Text(desktop ? 'FOLDER' : 'GALLERY'),
+                    onPressed: hub.loading ? null : () => _pickFolder(context),
+                    child: const Text('FOLDER'),
                   ),
                 ),
                 const SizedBox(width: 10),

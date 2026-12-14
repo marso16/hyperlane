@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 /// The receiver said no.
@@ -10,6 +11,15 @@ class OfferDeclined implements Exception {
 /// One side stopped the transfer on purpose, or disappeared.
 class TransferCancelled implements Exception {
   const TransferCancelled(this.reason);
+  final String reason;
+  @override
+  String toString() => reason;
+}
+
+/// The connection dropped after the receiver accepted. The receiver keeps
+/// what arrived, so the transfer can continue later.
+class TransferInterrupted implements Exception {
+  const TransferInterrupted(this.reason);
   final String reason;
   @override
   String toString() => reason;
@@ -37,3 +47,13 @@ String newId() {
 final _idPattern = RegExp(r'^[0-9a-f]{32}$');
 
 bool isValidId(Object? v) => v is String && _idPattern.hasMatch(v);
+
+/// A readable message when [e] means the disk is full, else null.
+String? diskFullMessage(Object e) {
+  if (e is! FileSystemException) return null;
+  final code = e.osError?.errorCode;
+  // ENOSPC on Linux and Android; ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL
+  // on Windows.
+  final full = Platform.isWindows ? (code == 112 || code == 39) : code == 28;
+  return full ? 'This device ran out of storage space. Free some space and send again.' : null;
+}

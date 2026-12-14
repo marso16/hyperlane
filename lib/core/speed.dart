@@ -34,6 +34,14 @@ class SpeedMeter {
     _lastMicros = now;
   }
 
+  /// Starts over from [bytes], so a resumed transfer's head start does not
+  /// read as a burst of speed.
+  void restart(int bytes) {
+    _rate = 0;
+    _lastBytes = bytes;
+    _lastMicros = _clock.elapsedMicroseconds;
+  }
+
   Duration? remaining(int done, int total) {
     if (_rate <= 0 || done >= total) return null;
     return Duration(seconds: ((total - done) / _rate).ceil());

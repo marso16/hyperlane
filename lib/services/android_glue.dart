@@ -62,6 +62,17 @@ class AndroidGlue {
     return _load(raw);
   }
 
+  /// Shows the system folder picker and loads every file inside, keeping
+  /// the folder structure. Null when nothing was picked.
+  Future<({int added, int skipped})?> pickFolder() async {
+    final raw = await _ch.invokeMapMethod<String, Object?>('pickFolder');
+    if (raw == null) return null;
+    final files = raw['files'] as List<Object?>?;
+    final added = _load(files);
+    final skipped = (raw['skipped'] as int? ?? 0) + (files?.length ?? 0) - added;
+    return (added: added, skipped: skipped);
+  }
+
   int _load(List<Object?>? raw) {
     final items = parseOpened(raw);
     final added = hub.addItems(items);
@@ -149,7 +160,8 @@ class AndroidGlue {
 
   void _syncFinished() {
     for (final t in hub.transfers) {
-      if (t.active || !_finishedSeen.add(t.id)) continue;
+      // Keyed by stage too: an interrupted transfer may still finish.
+      if (t.active || !_finishedSeen.add('${t.id}:${t.stage.name}')) continue;
       final n = finishedNotice(t);
       if (n != null) unawaited(_call('notifyFinished', {'title': n.title, 'text': n.text}));
     }
@@ -171,6 +183,13 @@ class AndroidGlue {
   if (active.length == 1) {
     final t = active.single;
     final title = t.sending ? 'Sending to ${t.peer.name}' : 'Receiving from ${t.peer.name}';
+    if (t.stage == TransferStage.reconnecting) {
+      return (
+        title: title,
+        text: 'Connection lost, reconnecting · ${(t.progress * 100).floor()}% done',
+        progress: (t.progress * 1000).round(),
+      );
+    }
     if (t.stage == TransferStage.waiting) {
       return (
         title: title,
@@ -206,6 +225,10 @@ class AndroidGlue {
     TransferStage.done when t.sending => (title: 'Delivered to ${t.peer.name}', text: '$files, ${formatBytes(t.totalBytes)}'),
     TransferStage.done => (title: 'Received from ${t.peer.name}', text: '$files saved, ${formatBytes(t.totalBytes)}'),
     TransferStage.declined => (title: '${t.peer.name} declined the files', text: files),
+    TransferStage.interrupted => (
+        title: t.sending ? 'Sending to ${t.peer.name} paused' : 'Receiving from ${t.peer.name} paused',
+        text: t.sending ? 'Connection lost. Open Hyperlane to resume.' : 'Connection lost. It continues when the sender reconnects.',
+      ),
     TransferStage.cancelled || TransferStage.failed => (
         title: t.sending ? 'Sending to ${t.peer.name} stopped' : 'Receiving from ${t.peer.name} stopped',
         text: t.reason ?? 'The transfer did not finish.',
