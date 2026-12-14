@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import 'services/android_glue.dart';
 import 'services/lan_service.dart';
 import 'services/logbook.dart';
 import 'services/settings_store.dart';
@@ -27,6 +30,8 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
   late final TransferHub _hub = widget.hub ??
       TransferHub(lan: LanService(), settings: SettingsStore(), logbook: Logbook());
 
+  late final AndroidGlue _android = AndroidGlue(_hub, enabled: _owned ? null : false);
+
   bool get _owned => widget.hub == null;
 
   @override
@@ -38,6 +43,7 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
 
   Future<void> _start() async {
     await _hub.settings.load();
+    unawaited(_android.start());
     await Future.wait([
       _hub.logbook.load(),
       _hub.lan.start(name: _hub.settings.deviceName),
@@ -47,6 +53,7 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
   @override
   void dispose() {
     if (widget.updates == null) _updates.dispose();
+    _android.dispose();
     if (_owned) {
       _hub.dispose();
       _hub.lan.dispose();
@@ -66,7 +73,7 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
         theme: buildTheme(HlPalette.light, Brightness.light),
         darkTheme: buildTheme(HlPalette.dark, Brightness.dark),
         themeMode: _hub.settings.themeMode,
-        home: HomeShell(hub: _hub, updates: _updates),
+        home: HomeShell(hub: _hub, updates: _updates, android: _android),
       ),
     );
   }

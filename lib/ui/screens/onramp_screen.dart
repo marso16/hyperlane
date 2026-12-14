@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/discovery.dart';
+import '../../services/android_glue.dart';
 import '../../services/lan_service.dart';
 import '../../services/transfer_hub.dart';
 import '../format.dart';
@@ -36,13 +38,28 @@ class OnRampScreen extends StatelessWidget {
   }
 
   Future<void> _pickFiles(BuildContext context, {bool media = false}) async {
+    final android = AndroidGlue.current;
     try {
       final picked = await FilePicker.pickFiles(
         dialogTitle: 'Files to send',
         type: media ? FileType.media : FileType.any,
-        // Android copies picked files into the app cache first; show it.
+        // Android: hand back content:// URIs instead of copying every file
+        // into the cache first. The glue opens them in place.
+        androidOptions: const FilePickerAndroidOptions(
+          safOptions: AndroidSAFOptions(copyToCache: false, persistGrant: false),
+        ),
         onFileLoading: (s) => hub.setLoading(s == FilePickerStatus.picking),
       );
+      if (android != null) {
+        final uris = [for (final f in picked) f.uri.toString()];
+        hub.setLoading(uris.isNotEmpty);
+        final added = await android.loadUris(uris);
+        hub.setLoading(false);
+        if (added < uris.length && context.mounted) {
+          _say(context, '${uris.length - added} of them were already loaded or could not be read.');
+        }
+        return;
+      }
       hub.setLoading(false);
       final paths = [for (final f in picked) ?f.path];
       if (paths.isEmpty) return;
@@ -67,16 +84,8 @@ class OnRampScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _clear() async {
-    hub.clearRamp();
-    // Android keeps copies of picked files in the app cache. Drop them, unless
-    // a send is still reading them.
-    if (Platform.isAndroid && !hub.sending) {
-      try {
-        await FilePicker.clearTemporaryFiles();
-      } catch (_) {}
-    }
-  }
+  // On Android the glue releases opened files once nothing uses them.
+  void _clear() => hub.clearRamp();
 
   void _send(BuildContext context, DiscoveredDevice device) {
     if (hub.ramp.isEmpty) {

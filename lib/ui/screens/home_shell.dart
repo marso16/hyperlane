@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
+import '../../services/android_glue.dart';
 import '../../services/transfer_hub.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
@@ -20,10 +23,13 @@ import 'updates_section.dart';
 /// bottom bar. Neither uses pill indicators or round icon buttons: the active
 /// tab is marked with an amber lane bar.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.hub, required this.updates});
+  const HomeShell({super.key, required this.hub, required this.updates, this.android});
 
   final TransferHub hub;
   final UpdateController updates;
+
+  /// "Share to Hyperlane" arrives through it on Android.
+  final AndroidGlue? android;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -38,17 +44,31 @@ class _HomeShellState extends State<HomeShell> {
   /// Offers already shown, so each one is asked about once.
   final _asked = <String>{};
   bool _asking = false;
+  StreamSubscription<int>? _shares;
 
   @override
   void initState() {
     super.initState();
     widget.hub.addListener(_onHub);
+    _shares = widget.android?.shared.listen(_onShared);
   }
 
   @override
   void dispose() {
     widget.hub.removeListener(_onHub);
+    _shares?.cancel();
     super.dispose();
+  }
+
+  /// Files shared from another app land on the ramp: show it.
+  void _onShared(int count) {
+    if (!mounted) return;
+    setState(() => _index = 0);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(count == 1 ? '1 file loaded. Pick a device to send it.' : '$count files loaded. Pick a device to send them.'),
+      ));
   }
 
   /// Puts the accept prompt over whatever screen is open when files arrive,

@@ -8,23 +8,178 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var storageReply: MethodChannel.Result? = null
+    private var androidChannel: MethodChannel? = null
+    private val files by lazy { SharedFiles(applicationContext) }
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var resumed = false
+
+    /** Files shared to Hyperlane before Dart was ready to take them. */
+    private var pendingShare: List<Uri> = emptyList()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Notifications.createChannels(this)
+        if (savedInstanceState == null) {
+            files.clearCopies()
+            pendingShare = sharedUris(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val uris = sharedUris(intent)
+        if (uris.isEmpty()) return
+        openAsync(uris) { list -> androidChannel?.invokeMethod("shared", list) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        // The user is looking at the app now: the prompt is on screen.
+        Notifications.cancel(this, Notifications.ID_INCOMING)
+        Notifications.cancel(this, Notifications.ID_FINISHED)
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    /** URIs from a "Share to Hyperlane" intent. */
+    private fun sharedUris(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND ->
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?.filterNotNull() ?: emptyList()
+            else -> return emptyList()
+        }
+        if (uris.isNotEmpty()) return uris
+        val clip = intent.clipData ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
+
+    /** Opens [uris] on a background thread and hands the result back on the main thread. */
+    private fun openAsync(uris: List<Uri>, done: (List<Map<String, Any>>) -> Unit) {
+        io.execute {
+            val list = files.open(uris)
+            main.post { done(list) }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        androidChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/android").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // Picked files: content:// URIs to readable paths.
+                    "openUris" -> {
+                        val uris = (call.argument<List<String>>("uris") ?: emptyList()).map(Uri::parse)
+                        openAsync(uris) { result.success(it) }
+                    }
+
+                    // Files shared to Hyperlane at launch, once.
+                    "takeShared" -> {
+                        val uris = pendingShare
+                        pendingShare = emptyList()
+                        if (uris.isEmpty()) result.success(emptyList<Any>()) else openAsync(uris) { result.success(it) }
+                    }
+
+                    "release" -> {
+                        files.release(call.argument<List<String>>("paths") ?: emptyList())
+                        result.success(null)
+                    }
+
+                    // Asked once, on Android 13 and newer.
+                    "requestNotifications" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            val prefs = getSharedPreferences("hyperlane", Context.MODE_PRIVATE)
+                            if (!prefs.getBoolean("askedNotifications", false)) {
+                                prefs.edit().putBoolean("askedNotifications", true).apply()
+                                ActivityCompat.requestPermissions(
+                                    this@MainActivity,
+                                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                    NOTIFICATION_REQUEST,
+                                )
+                            }
+                        }
+                        result.success(null)
+                    }
+
+                    "transferActive" -> {
+                        val ok = TransferService.startOrUpdate(
+                            this@MainActivity,
+                            call.argument<String>("title") ?: "Hyperlane",
+                            call.argument<String>("text") ?: "",
+                            call.argument<Int>("progress") ?: -1,
+                        )
+                        result.success(ok)
+                    }
+
+                    "transferIdle" -> {
+                        TransferService.stop(this@MainActivity)
+                        result.success(null)
+                    }
+
+                    // Only shown when the app is not on screen; otherwise the
+                    // in-app prompt already asks.
+                    "notifyIncoming" -> {
+                        if (!resumed) {
+                            Notifications.showIncoming(
+                                this@MainActivity,
+                                call.argument<String>("title") ?: "Incoming files",
+                                call.argument<String>("text") ?: "",
+                            )
+                        }
+                        result.success(null)
+                    }
+
+                    "clearIncoming" -> {
+                        Notifications.cancel(this@MainActivity, Notifications.ID_INCOMING)
+                        result.success(null)
+                    }
+
+                    "notifyFinished" -> {
+                        if (!resumed) {
+                            Notifications.showFinished(
+                                this@MainActivity,
+                                call.argument<String>("title") ?: "Transfer finished",
+                                call.argument<String>("text") ?: "",
+                            )
+                        }
+                        result.success(null)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/platform")
             .setMethodCallHandler { call, result ->
@@ -190,8 +345,14 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         multicastLock?.release()
         multicastLock = null
+        // The transfers live in this activity's Flutter engine, which goes
+        // away now: drop the service and its locks with it.
+        if (isFinishing) TransferService.stop(this)
+        androidChannel = null
+        io.shutdown()
         super.onDestroy()
     }
 }
 
 private const val STORAGE_REQUEST = 4201
+private const val NOTIFICATION_REQUEST = 4202

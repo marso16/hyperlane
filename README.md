@@ -5,7 +5,7 @@
 Super-fast file transfer over your local network, for **Windows** and **Android**.
 No cloud, no account, no internet: files go straight from one device to the other.
 
-> Status: early development (milestone M3: sending and receiving files between devices works end to end). Android background transfers and notifications arrive in M4. See [plan.md](plan.md) for the roadmap.
+> Status: early development (milestone M4: transfers keep running on Android with the screen off, with notifications and Share to Hyperlane). Windows polish arrives in M5. See [plan.md](plan.md) for the roadmap.
 
 ## Download
 
@@ -41,7 +41,7 @@ Open Hyperlane on both devices, on the same Wi-Fi or wired network. They appear 
 
 Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On Windows you can pick another folder in **Settings**. Past transfers are listed in **Logbook**.
 
-Keep Hyperlane open on Android while a transfer runs: until M4, Android may pause it when the screen turns off.
+On Android you can also send from any app: **Share > Hyperlane** loads the files on the On-ramp. Transfers keep going with the screen off, with progress in a notification. If an offer arrives while Hyperlane is in the background, a notification asks you to open it. Closing Hyperlane from the recent apps list stops running transfers.
 
 ## Build it yourself
 

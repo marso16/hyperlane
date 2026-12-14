@@ -37,6 +37,7 @@ class Transfer extends ChangeNotifier {
     required this.streams,
     this.saveDir,
     this.note,
+    this.sourcePaths = const [],
   }) : totalBytes = files.fold(0, (s, f) => s + f.size);
 
   final String id;
@@ -51,6 +52,9 @@ class Transfer extends ChangeNotifier {
 
   /// Something worth telling the user, such as a fallback save folder.
   final String? note;
+
+  /// The local files being sent (send only).
+  final List<String> sourcePaths;
 
   final DateTime startedAt = DateTime.now();
   final SpeedMeter meter = SpeedMeter();
@@ -158,6 +162,28 @@ class TransferHub extends ChangeNotifier {
     return added;
   }
 
+  /// Adds files that already carry their name and size (Android hands these
+  /// over as open file handles). Returns how many were added.
+  int addItems(Iterable<SendItem> items) {
+    final known = {for (final i in _ramp) i.path};
+    var added = 0;
+    for (final item in items) {
+      if (known.add(item.path)) {
+        _ramp.add(item);
+        added++;
+      }
+    }
+    notifyListeners();
+    return added;
+  }
+
+  /// Local paths something still needs: the ramp and running sends.
+  Set<String> get pathsInUse => {
+        for (final i in _ramp) i.path,
+        for (final t in _transfers)
+          if (t.active) ...t.sourcePaths,
+      };
+
   /// Adds every file under [dir], keeping the folder structure. Returns how
   /// many files were added.
   Future<int> addFolder(String dir) async {
@@ -226,6 +252,7 @@ class TransferHub extends ChangeNotifier {
       peer: device.info,
       files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
       streams: settings.streams,
+      sourcePaths: [for (final i in items) i.path],
     );
     _remember(t);
     lan.engine.command(StartSend(
