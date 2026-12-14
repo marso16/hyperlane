@@ -164,12 +164,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
+      # Hand-written notes in docs/release-notes/<tag>.md go first, above the
+      # list of changes GitHub generates.
+      - name: Release notes
+        shell: bash
+        run: |
+          notes="docs/release-notes/${{ github.ref_name }}.md"
+          if [[ -f "$notes" ]]; then cp "$notes" release-notes.md; else : > release-notes.md; fi
       - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
+          body_path: release-notes.md
           generate_release_notes: true
           prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}

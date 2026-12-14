@@ -32,6 +32,10 @@ class OnRampScreen extends StatelessWidget {
 
   static const _previewRows = 6;
 
+  /// Forces the desktop or phone buttons, for the README screenshots.
+  @visibleForTesting
+  static bool? debugDesktopLayout;
+
   void _say(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -129,7 +133,7 @@ class OnRampScreen extends StatelessWidget {
       builder: (context, _) {
         final p = HlPalette.of(context);
         final ramp = hub.ramp;
-        final desktop = !Platform.isAndroid && !Platform.isIOS;
+        final desktop = debugDesktopLayout ?? (!Platform.isAndroid && !Platform.isIOS);
         return ScreenFrame(
           title: 'On-ramp',
           caption: 'Load files, pick a device, go.',

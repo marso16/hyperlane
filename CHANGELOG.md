@@ -1,0 +1,55 @@
+# Changelog
+
+## 1.0.0
+
+The first stable release. Everything from the 0.x previews, now considered ready for everyday use on Windows and Android. Nothing changes in how the app works compared with 0.7.0.
+
+- The README shows the app and explains every feature.
+- Releases now carry written notes, shown in the app's update prompt.
+
+## 0.7.0: resume and robustness
+
+- Transfers survive dropped connections. The sender reconnects by itself for about a minute and a half, follows the other device to a new address, and then offers **Resume** or **Give up**. Nothing that already arrived is sent again, and the receiver does not ask again.
+- A connection that dies without a goodbye is noticed within about 20 seconds.
+- **Trusted devices:** "Always accept from ..." in the incoming prompt; manage them in Settings.
+- Files that would not fit are refused when accepting, with the sizes; a disk that fills up says so.
+- Two transfers of the same file name into one folder never overwrite each other.
+- Android: send whole folders with the new **Folder** button.
+
+## 0.6.0: Windows polish and QR codes
+
+- Windows Firewall: Hyperlane notices when it keeps other devices out (a cancelled prompt, or a Public network) and fixes it with one admin prompt.
+- Drag files and folders onto the Windows window.
+- Exit shows a QR code; on Android, **Connect by IP > Scan its code** reads it.
+
+## 0.5.1
+
+- Windows: updates installed with the `.msi` now apply and reopen the app.
+
+## 0.5.0: Android polish
+
+- Transfers keep running with the screen off, with progress in a notification.
+- Notifications for incoming files and finished transfers while the app is in the background.
+- **Share > Hyperlane** from any Android app.
+- Picked files are sent in place, without copying them first, so large videos start at once.
+
+## 0.4.0: the app
+
+- On-ramp, Exit, In transit, Logbook and Settings screens.
+- The incoming prompt appears over any screen.
+- The transfer engine runs in the background, so the app stays smooth at full speed.
+
+## 0.3.0: finding devices
+
+- Devices on the same network find each other automatically; **Connect by IP** for networks where they cannot.
+- Windows installer (`.msi`) with an optional desktop shortcut; the Lane H app icon.
+
+## 0.2.0: the engine
+
+- Transfers over parallel connections, with checksums and automatic retry of damaged chunks.
+- Cancel from either side.
+- In-app updates, checked before installing.
+
+## 0.1.0
+
+- First build of the app for Windows and Android.
