@@ -1,15 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
 import 'byte_reader.dart';
+import 'crypto/device_key.dart';
 import 'errors.dart';
 import 'file_names.dart';
 import 'protocol.dart';
 import 'resume.dart';
-import 'xxh64.dart';
+import 'secure_link.dart';
 
 /// A transfer someone wants to send to this device.
 class IncomingOffer {
@@ -18,10 +20,16 @@ class IncomingOffer {
     required this.from,
     required this.files,
     required this.address,
+    required this.sessionKey,
   }) : totalBytes = files.fold(0, (s, f) => s + f.size);
 
   final String sessionId;
+
+  /// Who sent it. Its id is proven: the offer is signed with that device's key.
   final PeerInfo from;
+
+  /// Seals the data lanes of this session. Arrived inside TLS.
+  final Uint8List sessionKey;
   final List<OfferFile> files;
   final InternetAddress address;
   final int totalBytes;
@@ -57,6 +65,15 @@ class ReceiveResult {
 
 typedef OfferHandler = Future<ReceiveDecision> Function(IncomingOffer offer);
 
+/// Handles a `pair` greeting on a TLS connection from the device [peerId]
+/// (proven by its signature). Owns the socket from then on.
+typedef PairHandler = Future<void> Function(
+  SecureSocket socket,
+  ByteReader reader,
+  Map<String, Object?> hello,
+  String peerId,
+);
+
 /// How often each side says "still here" on the control connection while a
 /// transfer runs, and how long a silence means the link is gone.
 abstract final class Heartbeat {
@@ -68,15 +85,29 @@ abstract final class Heartbeat {
 class TransferServer {
   TransferServer({
     required this.me,
+    required this.key,
     required this.onOffer,
     this.onSession,
+    this.onPair,
     this.store,
     this.heartbeat = Heartbeat.every,
     this.lostAfter = Heartbeat.lost,
   });
 
   /// Who this device says it is. Can change while running (device renamed).
+  /// Its id is [key]'s.
   PeerInfo me;
+
+  /// This device's key and certificate, for TLS.
+  final DeviceKey key;
+
+  /// Answers pairing requests. Without it they are refused.
+  final PairHandler? onPair;
+
+  late final SecurityContext _tls = serverContext(key);
+
+  /// [me] with the id [key] proves, whatever [me] says.
+  PeerInfo get _self => PeerInfo(id: key.id, name: me.name, os: me.os);
 
   /// Asked for every new incoming offer (usually shows the accept dialog).
   /// Not asked when a sender continues a transfer that was already accepted.
@@ -142,54 +173,99 @@ class TransferServer {
     await store?.delete(sid, withParts: true);
   }
 
-  Future<void> _handle(Socket socket) async {
-    final reader = ByteReader(socket);
+  /// Every connection says what it is with its first byte: TLS for control
+  /// connections, a lane hello for sealed data, or a 1.0 frame.
+  Future<void> _handle(Socket raw) async {
+    Socket socket = raw;
     try {
-      final hello = await readJsonFrame(reader).timeout(const Duration(seconds: 10));
-      switch (hello['t']) {
-        case 'offer':
-          await _handleOffer(socket, reader, hello);
-        case 'ping':
-          // Connect-by-IP check: answer who we are, then hang up.
-          socket.add(encodeJsonFrame({
-            't': 'pong',
-            'v': Hl.protocolVersion,
-            'from': me.toJson(),
-          }));
-          await socket.flush();
-          socket.destroy();
-        case 'data':
-          final session = _sessions[hello['sid']];
-          if (session == null) throw const ProtocolException('unknown session');
-          await session._serveData(socket, reader);
-        case 'forget':
-          // A sender gave up on an interrupted transfer.
-          await _forget(hello);
-          socket.destroy();
+      final peeked = await Peeked.of(raw);
+      switch (peeked.first) {
+        case Peeked.tlsHandshake:
+          final tls = socket = await peeked.secure(_tls).timeout(const Duration(seconds: 10));
+          await _handleSecure(tls);
+        case FrameType.lane:
+          final reader = ByteReader(peeked.input);
+          final hello = await SealedLane.readHello(reader).timeout(const Duration(seconds: 10));
+          final session = _sessions[hello.sid];
+          final lane = session == null
+              ? null
+              : SealedLane.accept(hello.sid, session.offer.sessionKey, hello.nonce, hello.mac);
+          if (session == null || lane == null) throw const ProtocolException('unknown session');
+          await session._serveData(raw, reader, lane);
+        case FrameType.json:
+          await _answerOld(raw, ByteReader(peeked.input));
         default:
           throw const ProtocolException('unknown greeting');
       }
     } catch (_) {
       socket.destroy();
+      raw.destroy();
+    }
+  }
+
+  /// A Hyperlane 1.0 device: say who we are (it then asks the user to
+  /// update), or refuse its offer with a reason it shows.
+  Future<void> _answerOld(Socket socket, ByteReader reader) async {
+    try {
+      final hello = await readJsonFrame(reader).timeout(const Duration(seconds: 10));
+      switch (hello['t']) {
+        case 'ping':
+          socket.add(encodeJsonFrame({'t': 'pong', 'v': Hl.protocolVersion, 'from': _self.toJson()}));
+        case 'offer':
+          socket.add(encodeJsonFrame({
+            't': 'error',
+            'why': '${me.name} runs a newer Hyperlane that encrypts every transfer. '
+                'Update this app to send to it.',
+          }));
+      }
+      await socket.flush();
+    } finally {
+      socket.destroy();
+      await reader.cancel();
+    }
+  }
+
+  Future<void> _handleSecure(SecureSocket socket) async {
+    final reader = ByteReader(socket);
+    final hello = await readJsonFrame(reader).timeout(const Duration(seconds: 10));
+    switch (hello['t']) {
+      case 'ping':
+        // Connect-by-IP check: answer who we are, then hang up.
+        socket.add(encodeJsonFrame({'t': 'pong', 'v': Hl.protocolVersion, 'from': _self.toJson()}));
+        await socket.flush();
+        socket.destroy();
+      case 'offer':
+        await _handleOffer(socket, reader, hello);
+      case 'forget':
+        // A sender gave up on an interrupted transfer.
+        await _forget(hello);
+        socket.destroy();
+      case 'pair':
+        final peerId = checkProof(hello['proof'], key.certDer);
+        final handler = onPair;
+        if (peerId == null || handler == null) throw const ProtocolException('pairing refused');
+        await handler(socket, reader, hello, peerId);
+      default:
+        throw const ProtocolException('unknown greeting');
     }
   }
 
   Future<void> _forget(Map<String, Object?> msg) async {
     final sid = msg['sid'];
     final s = store;
-    if (!isValidId(sid) || s == null || _sessions.containsKey(sid)) return;
+    final from = checkProof(msg['proof'], key.certDer);
+    if (!isValidId(sid) || s == null || from == null || _sessions.containsKey(sid)) return;
     await _quiet();
     final m = await s.meta(sid as String);
-    if (m == null || m.complete || m.peerId != PeerInfo.fromJson(msg['from']).id) return;
+    if (m == null || m.complete || m.peerId != from) return;
     await s.delete(sid, withParts: true);
   }
 
   Future<void> _handleOffer(
-    Socket socket,
+    SecureSocket socket,
     ByteReader reader,
     Map<String, Object?> msg,
   ) async {
-    socket.setOption(SocketOption.tcpNoDelay, true);
     if (msg['v'] != Hl.protocolVersion) {
       socket.add(encodeJsonFrame({
         't': 'error',
@@ -206,6 +282,23 @@ class TransferServer {
       throw const ProtocolException('bad file list');
     }
     final from = PeerInfo.fromJson(msg['from']);
+    // The sender signed this offer for us: its id must be its key's.
+    if (from.id.isEmpty || checkProof(msg['proof'], key.certDer) != from.id) {
+      socket.add(encodeJsonFrame({
+        't': 'error',
+        'why': 'The offer was not signed by the device it names, so it was refused.',
+      }));
+      await socket.flush();
+      socket.destroy();
+      return;
+    }
+    final Uint8List sessionKey;
+    try {
+      sessionKey = base64.decode(msg['key'] as String);
+      if (sessionKey.length != 32) throw const FormatException();
+    } catch (_) {
+      throw const ProtocolException('bad session key');
+    }
     final files = rawFiles.map(OfferFile.fromJson).toList(growable: false);
     final wantsResume = msg['resume'] == true;
     final ticks = msg['tick'] == true;
@@ -246,6 +339,7 @@ class TransferServer {
       from: from,
       files: files,
       address: socket.remoteAddress,
+      sessionKey: sessionKey,
     );
     final session = ReceiveSession._(this, offer, socket, ticks: ticks);
     _sessions[sid] = session;
@@ -485,19 +579,22 @@ class ReceiveSession {
     }
   }
 
-  Future<void> _serveData(Socket socket, ByteReader reader) async {
+  Future<void> _serveData(Socket socket, ByteReader reader, SealedLane lane) async {
     if (_finished || !_prepared) throw const ProtocolException('session closed');
     _dataSockets.add(socket);
     var buf = Uint8List(0);
+    final tag = Uint8List(SealedLane.tag);
     try {
       while (!_finished) {
         final h = await readFrameHeader(reader);
         if (h.type != FrameType.chunk) throw const ProtocolException('expected chunk');
-        final ch = await readChunkHeader(reader, h.length, _sizes);
+        final ch = await readChunkHeader(reader, h.length, _sizes, extra: SealedLane.tag);
         if (buf.length < ch.dataLength) buf = Uint8List(ch.dataLength);
         await reader.readInto(buf, 0, ch.dataLength);
+        await reader.readInto(tag, 0, SealedLane.tag);
 
-        if (Xxh64.hash(buf, 0, ch.dataLength) != ch.hash) {
+        // Damaged on the way, or not from the sender: ask for it again.
+        if (!await lane.unseal(ch, buf, tag)) {
           socket.add(encodeAck(ch.jobId, AckStatus.badChecksum));
           continue;
         }

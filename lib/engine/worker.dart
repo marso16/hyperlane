@@ -4,10 +4,14 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
+import '../core/crypto/device_key.dart';
+import '../core/byte_reader.dart';
 import '../core/errors.dart';
+import '../core/pairing.dart';
 import '../core/protocol.dart';
 import '../core/receiver.dart';
 import '../core/resume.dart';
+import '../core/secure_link.dart';
 import '../core/sender.dart';
 import 'messages.dart';
 
@@ -65,19 +69,30 @@ class EngineWorker {
   TransferServer? _server;
   final _sends = <String, _Outgoing>{};
 
+  /// This device's key, from [StartServer].
+  DeviceKey? _key;
+
+  /// Only tests send before starting a server; they get a throwaway key.
+  DeviceKey get _myKey => _key ??= DeviceKey.generate();
+
+  /// [me] with this device's id: the one its key proves.
+  PeerInfo _stamp(PeerInfo me) => PeerInfo(id: _myKey.id, name: me.name, os: me.os);
+
   /// Interrupted sends waiting for the user to resume or cancel.
   final _parked = <String, _Outgoing>{};
   final _receives = <String, ReceiveSession>{};
   final _pending = <String, Completer<ReceiveDecision>>{};
   final _tracks = <String, _Track>{};
+  final _pairings = <String, Pairing>{};
   Timer? _ticker;
 
   void handle(EngineCommand c) {
     switch (c) {
-      case StartServer(:final me, :final port, :final stateDir):
-        _startServer(me, port, stateDir);
+      case StartServer(:final me, :final port, :final stateDir, :final key):
+        if (key != null && _server == null) _key = key;
+        _startServer(_stamp(me), port, stateDir);
       case SetIdentity(:final me):
-        _server?.me = me;
+        _server?.me = _stamp(me);
       case StartSend():
         _startSend(c);
       case ResumeSend(:final id, :final host, :final port):
@@ -116,6 +131,10 @@ class EngineWorker {
         }
         _receives[id]?.cancel('The receiver cancelled the transfer.');
         _pending.remove(id)?.complete(const ReceiveDecision.decline());
+      case StartPair():
+        _startPair(c);
+      case AnswerPair(:final id, :final match):
+        _pairings[id]?.answer(match);
       case ShutdownEngine():
         shutdown();
     }
@@ -123,6 +142,9 @@ class EngineWorker {
 
   Future<void> shutdown() async {
     _ticker?.cancel();
+    for (final p in _pairings.values) {
+      p.cancel();
+    }
     for (final s in _sends.values) {
       s.cancelled = true;
       s.task?.cancel();
@@ -146,7 +168,9 @@ class EngineWorker {
     }
     final server = TransferServer(
       me: me,
+      key: _myKey,
       onOffer: _onOffer,
+      onPair: _onPair,
       onSession: _onSession,
       store: stateDir == null ? null : ResumeStore(p.join(stateDir, 'resume')),
       heartbeat: heartbeat,
@@ -230,6 +254,54 @@ class EngineWorker {
     });
   }
 
+  // --------------------------------------------------------------- pairing
+
+  Future<void> _startPair(StartPair c) async {
+    final Pairing pairing;
+    try {
+      pairing = await Pairing.start(
+        host: InternetAddress(c.host),
+        port: c.port,
+        me: _stamp(c.me),
+        key: _myKey,
+        expectId: c.expectId,
+        expectName: c.peerName,
+      );
+    } on SocketException {
+      emit(PairDone(
+        id: c.id,
+        paired: false,
+        reason: 'Could not reach ${c.peerName ?? 'that device'}. Check that Hyperlane is open on it.',
+      ));
+      return;
+    } catch (e) {
+      emit(PairDone(id: c.id, paired: false, reason: e is TransferFailed ? e.reason : '$e'));
+      return;
+    }
+    await _follow(c.id, pairing);
+  }
+
+  Future<void> _onPair(SecureSocket socket, ByteReader reader, Map<String, Object?> hello, String peerId) async {
+    final server = _server;
+    if (server == null) return;
+    final pairing = await Pairing.respond(
+      socket: socket,
+      reader: reader,
+      hello: hello,
+      peerId: peerId,
+      me: server.me,
+    );
+    await _follow(pairing.id, pairing);
+  }
+
+  Future<void> _follow(String id, Pairing pairing) async {
+    _pairings[id] = pairing;
+    emit(PairCode(id: id, peer: pairing.peer, code: pairing.code, incoming: pairing.incoming));
+    final paired = await pairing.result;
+    _pairings.remove(id);
+    emit(PairDone(id: id, paired: paired, peer: pairing.peer, reason: pairing.reason));
+  }
+
   // --------------------------------------------------------------- sending
 
   void _startSend(StartSend c) {
@@ -250,7 +322,10 @@ class EngineWorker {
           host: InternetAddress(out.host),
           port: out.port,
           items: c.items,
-          me: c.me,
+          me: _stamp(c.me),
+          key: _myKey,
+          expectId: c.expectId,
+          peerName: c.peerName,
           streams: c.streams,
           sessionId: out.sessionId,
           resume: again,
@@ -326,10 +401,19 @@ class EngineWorker {
   void _forget(_Outgoing out) {
     unawaited(() async {
       try {
-        final s = await Socket.connect(out.host, out.port, timeout: const Duration(seconds: 3));
-        s.add(encodeJsonFrame({'t': 'forget', 'sid': out.sessionId, 'from': out.command.me.toJson()}));
-        await s.flush();
-        s.destroy();
+        final link = await connectSecure(
+          InternetAddress(out.host),
+          out.port,
+          expectId: out.command.expectId,
+          timeout: const Duration(seconds: 3),
+        );
+        link.socket.add(encodeJsonFrame({
+          't': 'forget',
+          'sid': out.sessionId,
+          'proof': proofFor(_myKey, link.peerCertDer),
+        }));
+        await link.socket.flush();
+        link.socket.destroy();
       } catch (_) {}
     }());
   }

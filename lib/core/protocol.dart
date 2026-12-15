@@ -3,21 +3,30 @@ import 'dart:typed_data';
 
 import 'byte_reader.dart';
 
-/// Hyperlane wire protocol, version 1.
+/// Hyperlane wire protocol, version 2.
 ///
 /// Every TCP connection carries frames: `[type u8][length u32 BE][payload]`.
 ///
-/// * A **control** connection starts with an `offer` JSON frame from the
-///   sender. The receiver answers `accept` or `decline`, and later `done`.
-/// * A **data** connection starts with a `data` JSON frame naming the session,
-///   then carries chunk frames (sender to receiver) and ack frames (back).
+/// * A **control** connection runs over TLS 1.3 (see `secure_link.dart`) and
+///   starts with an `offer` JSON frame from the sender, signed for this
+///   receiver and carrying a fresh session key. The receiver answers
+///   `accept` or `decline`, and later `done`. `ping`, `forget` and `pair`
+///   connections are TLS too.
+/// * A **data** connection is plain TCP, opened by a [FrameType.lane] hello
+///   that proves the session key, then carries sealed chunk frames (sender
+///   to receiver) and ack frames (back).
 ///
-/// Chunk payload: `[jobId u32][segCount u16][xxh64 u64]`, then `segCount`
-/// segments of `[fileIndex u32][offset u64][length u32]`, then the raw bytes of
-/// all segments in order. One chunk can hold a slice of a big file or a bundle
-/// of many small files.
+/// Chunk payload: `[jobId u32][segCount u16][counter u64]`, then `segCount`
+/// segments of `[fileIndex u32][offset u64][length u32]`, then the bytes of
+/// all segments in order, encrypted with ChaCha20-Poly1305, then the 16-byte
+/// tag. One chunk can hold a slice of a big file or a bundle of many small
+/// files.
+///
+/// Version 1 (Hyperlane 1.0) was the same without TLS, with a `data` JSON
+/// greeting and an xxh64 checksum where the counter is. A 1.1 receiver
+/// still recognises its first byte, to tell 1.0 devices to update.
 abstract final class Hl {
-  static const protocolVersion = 1;
+  static const protocolVersion = 2;
   static const transferPort = 53318;
 
   /// UDP port and multicast group for finding devices on the LAN.
@@ -38,6 +47,9 @@ abstract final class FrameType {
   static const json = 1;
   static const chunk = 2;
   static const ack = 3;
+
+  /// Opens a sealed data lane (see `SealedLane`).
+  static const lane = 4;
 }
 
 abstract final class AckStatus {
@@ -143,13 +155,14 @@ Uint8List encodeJsonFrame(Map<String, Object?> message) {
   return out;
 }
 
-/// Frame header plus chunk header; the raw data follows separately.
-Uint8List encodeChunkHeader(Job job, int hash) {
+/// Frame header plus chunk header; the data (and [extra] bytes after it,
+/// such as a tag) follow separately.
+Uint8List encodeChunkHeader(Job job, int hash, {int extra = 0}) {
   final headerLen = 14 + 16 * job.segments.length;
   final out = Uint8List(5 + headerLen);
   final bd = ByteData.sublistView(out);
   bd.setUint8(0, FrameType.chunk);
-  bd.setUint32(1, headerLen + job.length);
+  bd.setUint32(1, headerLen + job.length + extra);
   bd.setUint32(5, job.id);
   bd.setUint16(9, job.segments.length);
   bd.setUint64(11, hash);
@@ -220,12 +233,14 @@ class ChunkHeader {
 }
 
 /// Reads the chunk header that follows a chunk frame header of [frameLength].
-/// Validates every segment against [fileSizes].
+/// Validates every segment against [fileSizes]. [extra] bytes (a tag) follow
+/// the data.
 Future<ChunkHeader> readChunkHeader(
   ByteReader r,
   int frameLength,
-  List<int> fileSizes,
-) async {
+  List<int> fileSizes, {
+  int extra = 0,
+}) async {
   if (frameLength < 14) throw const ProtocolException('chunk too short');
   final fixed = ByteData.sublistView(await r.read(14));
   final jobId = fixed.getUint32(0);
@@ -235,8 +250,8 @@ Future<ChunkHeader> readChunkHeader(
     throw const ProtocolException('bad segment count');
   }
   final headerLen = 14 + 16 * count;
-  if (frameLength < headerLen) throw const ProtocolException('chunk too short');
-  final dataLength = frameLength - headerLen;
+  if (frameLength < headerLen + extra) throw const ProtocolException('chunk too short');
+  final dataLength = frameLength - headerLen - extra;
   if (dataLength > Hl.maxChunkData) throw const ProtocolException('chunk too large');
 
   final sb = ByteData.sublistView(await r.read(16 * count));

@@ -18,8 +18,10 @@ No cloud, no account, no internet: files go straight from one device to the othe
 - **Fast:** files move over several parallel connections ("lanes"), in large checked chunks, with thousands of small files bundled together. The limit is your network, not the app.
 - **Finds devices by itself** on the same Wi-Fi or wired network. Where it cannot (guest Wi-Fi, isolated networks), connect by IP address or by scanning a QR code.
 - **Survives dropped connections:** a transfer that loses Wi-Fi picks up where it stopped, without sending again what already arrived.
-- **Asks first:** nothing lands on a device until it accepts, unless you marked the sender as one of your own trusted devices.
-- **Checked end to end:** every chunk carries a checksum and is sent again if it arrives damaged. Files that would not fit are refused up front.
+- **Encrypted:** every transfer is encrypted from one device to the other, so nobody else on the network can read or change your files, or even see their names.
+- **Pairs your own devices:** compare a 6-digit code once, and nothing else can pass as them. Paired devices can send to each other without asking.
+- **Asks first:** nothing lands on a device until it accepts, unless the sender is a paired device you allowed to send without asking.
+- **Checked end to end:** a damaged chunk is noticed and sent again. Files that would not fit are refused up front.
 - **Windows:** drag files and folders onto the window, and get told (and helped) when Windows Firewall is in the way.
 - **Android:** share to Hyperlane from any app, send whole folders, and keep transferring with the screen off.
 - **Updates itself** from this repository's releases, after checking each download.
@@ -54,8 +56,10 @@ Guest Wi-Fi, "AP isolation" and some routers block the way devices find each oth
 ### When the connection drops
 The sender keeps trying for about a minute and a half, and follows the other device if it comes back at a new address. After that the transfer waits with **Resume** and **Give up**. Either way it continues where it stopped. Unfinished transfers are kept for three days.
 
-### Trusted devices
-Turn on **Always accept from ...** in the incoming prompt to skip the prompt for that device from then on. Manage the list in **Settings > Trusted devices**. Only trust your own devices.
+### Pairing your devices
+Tap **PAIR** next to a device under **Nearby**. Both screens show the same 6-digit code: check that they match and tap **MATCH** on both. From then on the device carries a **PAIRED** tag, and nothing else on the network can use its name or send as it.
+
+A paired device can send to you without asking: turn on **Always accept from ...** in the incoming prompt, or the switch in **Settings > Paired devices**, where you can also unpair it. Devices trusted in Hyperlane 1.0 need pairing once.
 
 ### On Android
 Transfers keep going with the screen off, with progress in a notification. If files arrive while Hyperlane is in the background, a notification asks you to open it. Closing Hyperlane from the recent apps list stops running transfers.
@@ -68,7 +72,12 @@ Hyperlane checks this repository for new versions at launch (switchable in **Set
 
 Hyperlane has no servers and no account. Files and device names only travel between your devices on your local network. The only internet request is the update check against GitHub, which you can turn off.
 
-Transfers are not encrypted: use Hyperlane on networks you trust, such as your home network.
+### Security
+
+- **Every connection is encrypted.** Offers, file names and control messages go over TLS 1.3. File data is sealed chunk by chunk with ChaCha20-Poly1305 under a fresh key for each transfer, which only the two devices know. A chunk that was changed on the way is refused and sent again.
+- **Every device has its own key,** made on first start and kept in the app's folder. Its device id is derived from that key, so a device cannot claim another's id, and an offer is only accepted if it is signed by the device it names.
+- **Pairing proves who is who.** Without pairing, transfers are still encrypted, but the first contact with a new device trusts the network to deliver it. Comparing the code when pairing rules out a device in the middle: it would have to guess a one-in-a-million code.
+- **Older versions:** Hyperlane 1.0 had no encryption. It cannot send to or receive from 1.1, and each side tells you to update the other.
 
 ## Support Hyperlane
 

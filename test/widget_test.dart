@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:hyperlane/app.dart';
 import 'package:hyperlane/core/discovery.dart';
+import 'package:hyperlane/core/crypto/device_key.dart';
 import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/engine/transfer_engine.dart';
 import 'package:hyperlane/services/lan_service.dart';
@@ -28,7 +29,7 @@ class FakeEngine implements EngineLink {
   void command(EngineCommand command) => commands.add(command);
 
   @override
-  Future<int> startServer(PeerInfo me, int port, {String? stateDir}) async => port;
+  Future<int> startServer(PeerInfo me, int port, {String? stateDir, DeviceKey? key}) async => port;
 
   @override
   Future<void> dispose() async {}

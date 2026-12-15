@@ -2,16 +2,19 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hyperlane/core/crypto/device_key.dart';
 import 'package:hyperlane/core/errors.dart';
 import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/core/receiver.dart';
 import 'package:hyperlane/core/resume.dart';
+import 'package:hyperlane/core/secure_link.dart' show connectSecure, proofFor;
 import 'package:hyperlane/core/sender.dart';
 import 'package:path/path.dart' as p;
 
 import 'loopback_test.dart' show randomBytes;
+import 'test_keys.dart';
 
-const me = PeerInfo(id: 'sender-device', name: 'Sender', os: 'LNX');
+final me = peerOf(senderKey, 'Sender');
 
 /// A TCP relay between sender and receiver that can cut the link (both
 /// ends see the connection close) or freeze it (nothing gets through, but
@@ -95,7 +98,8 @@ void main() {
   Future<void> startServer({Duration heartbeat = Heartbeat.every, Duration lost = Heartbeat.lost}) async {
     store = ResumeStore(p.join(tmp.path, 'state'));
     server = TransferServer(
-      me: const PeerInfo(id: 'receiver-device', name: 'Receiver', os: 'AND'),
+      me: peerOf(receiverKey, 'Receiver', 'AND'),
+      key: receiverKey,
       onOffer: (o) async {
         offersAsked++;
         return ReceiveDecision.accept(inbox.path);
@@ -133,6 +137,7 @@ void main() {
       port: port,
       items: items,
       me: me,
+      key: senderKey,
       streams: 3,
       chunkSize: 1024 * 1024,
       sessionId: sid,
@@ -197,7 +202,7 @@ void main() {
     expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
     await relay.close();
 
-    await task(port, sid: first.sessionId, resume: true).run();
+    await task(port, sid: first.sessionId, resume: true, heartbeat: beat, lost: lost).run();
     await expectIntact();
   });
 
@@ -247,10 +252,28 @@ void main() {
     await sessions.single.result.catchError((_) => const ReceiveResult(savedPaths: [], bytes: 0, elapsed: Duration.zero));
     await Future<void>.delayed(const Duration(milliseconds: 100));
 
-    final s = await Socket.connect(InternetAddress.loopbackIPv4, port);
-    s.add(encodeJsonFrame({'t': 'forget', 'sid': first.sessionId, 'from': me.toJson()}));
-    await s.flush();
-    await s.close();
+    // The 1.0 way, unsigned and in the clear, is ignored.
+    final plain = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    plain.add(encodeJsonFrame({'t': 'forget', 'sid': first.sessionId, 'from': me.toJson()}));
+    await plain.flush();
+    await plain.close();
+    // So is one signed by another device.
+    Future<void> forget(DeviceKey key) async {
+      final link = await connectSecure(InternetAddress.loopbackIPv4, port);
+      link.socket.add(encodeJsonFrame({
+        't': 'forget',
+        'sid': first.sessionId,
+        'proof': proofFor(key, link.peerCertDer),
+      }));
+      await link.socket.flush();
+      await link.socket.close();
+    }
+
+    await forget(DeviceKey.generate());
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(await store.meta(first.sessionId), isNotNull);
+
+    await forget(senderKey);
     for (var i = 0; i < 50 && await store.meta(first.sessionId) != null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -283,6 +306,7 @@ void main() {
           port: port,
           items: [SendItem(path: f.path, relativePath: 'same.txt', size: f.lengthSync())],
           me: me,
+          key: senderKey,
         );
     await Future.wait([one(a).run(), one(b).run()]);
 

@@ -4,12 +4,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hyperlane/core/errors.dart';
-import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/core/receiver.dart';
 import 'package:hyperlane/core/sender.dart';
 import 'package:path/path.dart' as p;
 
-const me = PeerInfo(id: 'test', name: 'Test sender', os: 'LNX');
+import 'test_keys.dart';
+
+final me = peerOf(senderKey, 'Test sender');
 
 Uint8List randomBytes(int n, int seed) {
   final r = Random(seed);
@@ -50,7 +51,7 @@ class Harness {
   final sessions = <ReceiveSession>[];
 
   Future<void> start() async {
-    server = TransferServer(me: me, onOffer: decide, onSession: sessions.add);
+    server = TransferServer(me: me, key: receiverKey, onOffer: decide, onSession: sessions.add);
     port = await server.start(port: 0, address: InternetAddress.loopbackIPv4);
   }
 
@@ -61,6 +62,7 @@ class Harness {
       port: port,
       items: items,
       me: me,
+      key: senderKey,
       streams: streams,
       chunkSize: chunk,
       onProgress: onProgress,

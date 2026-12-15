@@ -6,13 +6,16 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import 'dart:convert';
+
 import 'byte_reader.dart';
+import 'crypto/device_key.dart';
 import 'errors.dart';
 import 'planner.dart';
 import 'protocol.dart';
 import 'receiver.dart' show Heartbeat;
 import 'resume.dart';
-import 'xxh64.dart';
+import 'secure_link.dart';
 
 /// A local file to send, and the relative path the receiver should use.
 class SendItem {
@@ -43,15 +46,19 @@ class SendResult {
 
 /// Sends a set of files to one receiver.
 ///
-/// Flow: open the control connection and send the offer, wait for the
-/// receiver to accept, then run [streams] data connections that each pull
-/// jobs from a shared queue until it is empty, and finally wait for `done`.
+/// Flow: open the control connection (TLS) and send the offer, wait for the
+/// receiver to accept, then run [streams] sealed data connections that each
+/// pull jobs from a shared queue until it is empty, and finally wait for
+/// `done`.
 class SendTask {
   SendTask({
     required this.host,
     required this.port,
     required this.items,
     required this.me,
+    required this.key,
+    this.expectId,
+    this.peerName,
     this.streams = Hl.defaultStreams,
     this.chunkSize = Hl.chunkSize,
     this.onAccepted,
@@ -69,6 +76,15 @@ class SendTask {
   final int port;
   final List<SendItem> items;
   final PeerInfo me;
+
+  /// This device's key: signs the offer.
+  final DeviceKey key;
+
+  /// The receiver's id, when known: a device with another key is refused.
+  final String? expectId;
+
+  /// The receiver's name, for messages.
+  final String? peerName;
   final int streams;
   final int chunkSize;
   final int total;
@@ -101,6 +117,9 @@ class SendTask {
 
   final _sockets = <Socket>{};
   Socket? _control;
+
+  /// Fresh for every run; only the receiver of this offer learns it.
+  final Uint8List _sessionKey = randomBytes(32);
   int _sent = 0;
   bool _cancelled = false;
   bool _accepted = false;
@@ -126,17 +145,27 @@ class SendTask {
 
   Future<SendResult> run() async {
     final clock = Stopwatch()..start();
-    final Socket control;
+    final SecureLink link;
     try {
-      control = await _connect();
+      if (_cancelled) throw const TransferCancelled('Cancelled.');
+      link = await connectSecure(host, port, expectId: expectId, expectName: peerName);
+      if (_cancelled) {
+        link.socket.destroy();
+        throw const TransferCancelled('Cancelled.');
+      }
     } on SocketException {
       if (resume) throw const TransferInterrupted('Could not reach the other device yet.');
       rethrow;
+    } on HandshakeFailed {
+      if (resume) throw const TransferInterrupted('Could not reach the other device yet.');
+      rethrow;
     }
+    final control = link.socket;
     _control = control;
     control.setOption(SocketOption.tcpNoDelay, true);
     final reader = ByteReader(control);
     Timer? ticker;
+    Completer<Map<String, Object?>>? ended;
 
     try {
       control.add(encodeJsonFrame({
@@ -144,6 +173,8 @@ class SendTask {
         'v': Hl.protocolVersion,
         'sid': sessionId,
         'from': me.toJson(),
+        'proof': proofFor(key, link.peerCertDer),
+        'key': base64.encode(_sessionKey),
         'tick': true,
         if (resume) 'resume': true,
         'files': [
@@ -173,7 +204,7 @@ class SendTask {
 
       // Whatever the receiver says next, apart from "still here", ends the
       // session: `done`, `cancel` or `error`. Watch for it while data flows.
-      final end = Completer<Map<String, Object?>>();
+      final end = ended = Completer<Map<String, Object?>>();
       var lastHeard = DateTime.now();
       void finish(Map<String, Object?> m) {
         if (end.isCompleted) return;
@@ -226,6 +257,11 @@ class SendTask {
       rethrow;
     } catch (e) {
       if (_cancelled) throw const TransferCancelled('Cancelled.');
+      if (_remoteEnd == null && ended != null && !ended.isCompleted && _dropped(e)) {
+        // A receiver that cancels closes the data lanes at once, while its
+        // reason is still on its way through TLS: give it a moment.
+        await ended.future.timeout(const Duration(milliseconds: 500), onTimeout: () => const {});
+      }
       final remote = _remoteEnd;
       final kind = remote?['t'];
       if (kind == 'cancel' || kind == 'error') throw _remoteStop(remote!);
@@ -256,7 +292,7 @@ class SendTask {
     return e is SocketException || e is ConnectionClosed || e is TimeoutException || e is OSError;
   }
 
-  Future<Socket> _connect() async {
+  Future<Socket> _connectLane() async {
     if (_cancelled) throw const TransferCancelled('Cancelled.');
     final s = await Socket.connect(host, port, timeout: const Duration(seconds: 8));
     if (_cancelled) {
@@ -269,35 +305,37 @@ class SendTask {
   /// One data connection: takes jobs until the queue is empty.
   ///
   /// Double-buffered: while one chunk is on the wire waiting for its ack, the
-  /// next one is already being read from disk and hashed, so disk and network
-  /// work overlap instead of taking turns.
+  /// next one is already being read from disk and sealed, so disk, cipher
+  /// and network work overlap instead of taking turns.
   Future<void> _lane(ListQueue<Job> queue) async {
-    final socket = await _connect();
+    final socket = await _connectLane();
     _sockets.add(socket);
     final reader = ByteReader(socket, highWater: 64 * 1024);
     final files = _FileReader(items);
+    final (sealer, hello) = SealedLane.open(sessionId, _sessionKey);
     var buf = Uint8List(0);
     var spare = Uint8List(0);
 
-    // Reads [job] into [into] (growing it if needed) and returns the buffer
-    // actually used plus the checksum.
-    Future<(Uint8List, int)> load(Job job, Uint8List into) async {
+    // Reads [job] into [into] (growing it if needed) and seals it. Returns
+    // the buffer actually used, the frame header and the tag.
+    Future<(Uint8List, Uint8List, Uint8List)> load(Job job, Uint8List into) async {
       final b = into.length < job.length ? Uint8List(job.length) : into;
       await files.read(job, b);
-      return (b, Xxh64.hash(b, 0, job.length));
+      final (header, tag) = await sealer.seal(job, b);
+      return (b, header, tag);
     }
 
     Job? take() => queue.isEmpty ? null : queue.removeFirst();
 
-    Future<(Uint8List, int)>? pending;
+    Future<(Uint8List, Uint8List, Uint8List)>? pending;
     try {
-      socket.add(encodeJsonFrame({'t': 'data', 'v': Hl.protocolVersion, 'sid': sessionId}));
+      socket.add(hello);
       var next = take();
       if (next != null) pending = load(next, buf);
       while (next != null) {
         if (_cancelled) throw const TransferCancelled('Cancelled.');
         final job = next;
-        final (loaded, hash) = await pending!;
+        var (loaded, header, tag) = await pending!;
         buf = loaded;
 
         // Start on the following chunk before this one goes out.
@@ -305,9 +343,16 @@ class SendTask {
         pending = next == null ? null : load(next, spare);
 
         for (var attempt = 1;; attempt++) {
-          final sentHash = debugCorruptOnce.remove(job.id) ? hash ^ 1 : hash;
-          socket.add(encodeChunkHeader(job, sentHash));
+          if (attempt > 1) {
+            // Sealed again from the file, under a new nonce. The prefetch
+            // reads through the same file handle, so let it finish first.
+            await pending;
+            (_, header, tag) = await load(job, buf);
+          }
+          final sentTag = debugCorruptOnce.remove(job.id) ? (Uint8List.fromList(tag)..[0] ^= 1) : tag;
+          socket.add(header);
           socket.add(Uint8List.sublistView(buf, 0, job.length));
+          socket.add(sentTag);
           await socket.flush();
 
           final h = await readFrameHeader(reader);

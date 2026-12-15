@@ -13,6 +13,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
+import '../widgets/plate_toggle.dart';
 import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
@@ -106,27 +107,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           _Row(label: 'Port', value: '${widget.lan.port}', mono: true),
           const SizedBox(height: 28),
-          const SectionMarker('Trusted devices'),
+          const SectionMarker('Paired devices'),
           const SizedBox(height: 12),
-          if (_s.trusted.isEmpty)
+          if (_s.formerlyTrusted.isNotEmpty)
+            _Row(
+              label: 'Pair again: ${_s.formerlyTrusted.join(', ')}',
+              hint: 'This version recognises devices by their keys, so devices trusted '
+                  'in 1.0 need pairing once. Use PAIR in Nearby on the On-ramp.',
+              value: '',
+              trailing: _SmallAction(label: 'GOT IT', onTap: _s.dismissFormerlyTrusted),
+            ),
+          if (_s.paired.isEmpty)
             const _Row(
               label: 'None yet',
-              hint: 'Files from a trusted device arrive without asking. Choose '
-                  '"Always accept" when one sends you files.',
+              hint: 'Pair your own devices with PAIR in Nearby: both screens show a '
+                  'code to compare. Paired devices can send without asking.',
               value: '',
             )
           else ...[
-            for (final e in _s.trusted.entries)
+            for (final e in _s.paired.entries)
               _Row(
-                label: e.value,
+                label: e.value.name,
+                hint: e.value.autoAccept ? 'Sends without asking' : 'Asks before sending',
                 value: '',
-                trailing: _SmallAction(label: 'REMOVE', onTap: () => _s.untrust(e.key)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PlateToggle(value: e.value.autoAccept, onChanged: (v) => _s.setAutoAccept(e.key, v)),
+                    const SizedBox(width: 10),
+                    _SmallAction(label: 'UNPAIR', onTap: () => _s.unpair(e.key)),
+                  ],
+                ),
               ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                'Their files are accepted without asking. Only trust your own devices, '
-                'on networks you trust.',
+                'Every transfer is encrypted. Pairing adds proof that a device is the one '
+                'you paired: nothing else can use its name or send as it.',
                 style: TextStyle(color: HlPalette.of(context).muted, fontSize: 13, height: 1.4),
               ),
             ),

@@ -8,6 +8,8 @@ import 'package:hyperlane/core/ping.dart';
 import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/core/receiver.dart';
 
+import 'test_keys.dart';
+
 final lo = InternetAddress.loopbackIPv4;
 
 Future<int> freeUdpPort() async {
@@ -131,6 +133,7 @@ void main() {
     const me = PeerInfo(id: 'srv', name: 'Server box', os: 'WIN');
     final server = TransferServer(
       me: me,
+      key: receiverKey,
       onOffer: (_) async => const ReceiveDecision.decline(),
     );
     final port = await server.start(port: 0, address: lo);

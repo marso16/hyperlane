@@ -18,6 +18,7 @@ import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
 import '../widgets/markers.dart';
+import '../widgets/pair_dialog.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import '../widgets/transit_widgets.dart';
@@ -111,12 +112,21 @@ class OnRampScreen extends StatelessWidget {
   void _clear() => hub.clearRamp();
 
   void _send(BuildContext context, DiscoveredDevice device) {
+    if (device.outdated) {
+      _say(context, '${device.info.name} runs an older Hyperlane without encryption. Update it to send to it.');
+      return;
+    }
     if (hub.ramp.isEmpty) {
       _say(context, 'Load some files first, then pick ${device.info.name}.');
       return;
     }
     final t = hub.send(device);
     openTransit(context, hub, t);
+  }
+
+  Future<void> _pair(BuildContext context, DiscoveredDevice device) async {
+    final paired = await showPairDialog(context, hub, hub.pair(device));
+    if (paired && context.mounted) _say(context, 'Paired with ${device.info.name}.');
   }
 
   Future<void> _connect(BuildContext context) async {
@@ -129,7 +139,7 @@ class OnRampScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([lan, hub]),
+      listenable: Listenable.merge([lan, hub, hub.settings]),
       builder: (context, _) {
         final p = HlPalette.of(context);
         final ramp = hub.ramp;
@@ -280,7 +290,12 @@ class OnRampScreen extends StatelessWidget {
                   ),
                 ),
               for (final d in lan.devices) ...[
-                DevicePlate(device: d, onTap: () => _send(context, d)),
+                DevicePlate(
+                  device: d,
+                  onTap: () => _send(context, d),
+                  paired: hub.settings.isPaired(d.info.id),
+                  onPair: d.outdated || hub.settings.isPaired(d.info.id) ? null : () => _pair(context, d),
+                ),
                 const SizedBox(height: 8),
               ],
             ],

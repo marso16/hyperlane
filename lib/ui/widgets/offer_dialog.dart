@@ -70,7 +70,7 @@ class _OfferDialogState extends State<_OfferDialog> {
     });
     try {
       final t = await widget.hub.accept(widget.offer.id);
-      if (t != null && _trust) widget.hub.settings.trust(widget.offer.from.id, widget.offer.from.name);
+      if (t != null && _trust) widget.hub.settings.setAutoAccept(widget.offer.from.id, true);
       if (!mounted) return;
       _closed = true;
       Navigator.of(context).pop(t);
@@ -181,7 +181,13 @@ class _OfferDialogState extends State<_OfferDialog> {
                   'and ${o.files.length - _preview} more',
                   style: TextStyle(color: pal.muted, fontSize: 13),
                 ),
-              if (o.from.id.isNotEmpty) ...[
+              if (!widget.hub.settings.isPaired(o.from.id)) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Encrypted. To let ${o.from.name} send without asking, pair with it from Nearby.',
+                  style: TextStyle(color: pal.muted, fontSize: 12.5, height: 1.4),
+                ),
+              ] else ...[
                 const SizedBox(height: 16),
                 Row(
                   children: [

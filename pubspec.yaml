@@ -19,6 +19,7 @@ dependencies:
   package_info_plus: ^10.2.2
   path: ^1.9.1
   path_provider: ^2.1.6
+  pointycastle: ^4.0.0
   qr: ^4.0.1
   shared_preferences: ^2.5.6
 
