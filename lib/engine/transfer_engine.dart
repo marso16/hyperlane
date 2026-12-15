@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import '../core/crypto/device_key.dart';
 import '../core/protocol.dart';
 import 'messages.dart';
 import 'worker.dart';
@@ -14,8 +15,9 @@ abstract class EngineLink {
   void command(EngineCommand command);
 
   /// Starts the transfer server and returns the port it listens on.
-  /// [stateDir] is where unfinished receives are kept for resuming.
-  Future<int> startServer(PeerInfo me, int port, {String? stateDir});
+  /// [stateDir] is where unfinished receives are kept for resuming; [key]
+  /// is this device's key.
+  Future<int> startServer(PeerInfo me, int port, {String? stateDir, DeviceKey? key});
 
   Future<void> dispose();
 }
@@ -71,11 +73,11 @@ class TransferEngine implements EngineLink {
   }
 
   @override
-  Future<int> startServer(PeerInfo me, int port, {String? stateDir}) async {
+  Future<int> startServer(PeerInfo me, int port, {String? stateDir, DeviceKey? key}) async {
     final answer = events
         .firstWhere((e) => e is ServerStarted || e is ServerFailed)
         .timeout(const Duration(seconds: 20));
-    command(StartServer(me, port, stateDir: stateDir));
+    command(StartServer(me, port, stateDir: stateDir, key: key));
     final e = await answer;
     if (e is ServerStarted) return e.port;
     throw StateError((e as ServerFailed).reason);

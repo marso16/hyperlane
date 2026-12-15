@@ -12,6 +12,7 @@ import '../theme/theme.dart';
 import '../widgets/lane_h_mark.dart';
 import '../widgets/markers.dart';
 import '../widgets/offer_dialog.dart';
+import '../widgets/pair_dialog.dart';
 import 'exit_screen.dart';
 import 'logbook_screen.dart';
 import 'onramp_screen.dart';
@@ -48,6 +49,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _asking = false;
   StreamSubscription<int>? _shares;
   StreamSubscription<Transfer>? _auto;
+  StreamSubscription<PairState>? _pairs;
   AppLifecycleListener? _lifecycle;
 
   /// Files are being dragged over the window.
@@ -61,6 +63,7 @@ class _HomeShellState extends State<HomeShell> {
     widget.hub.addListener(_onHub);
     _shares = widget.android?.shared.listen(_onShared);
     _auto = widget.hub.autoAccepted.listen(_onAutoAccepted);
+    _pairs = widget.hub.incomingPairs.listen(_onPairAsked);
     if (Platform.isWindows) {
       // The user may have changed the network or the firewall elsewhere.
       _lifecycle = AppLifecycleListener(onResume: () => widget.hub.lan.firewall.check());
@@ -72,6 +75,7 @@ class _HomeShellState extends State<HomeShell> {
     widget.hub.removeListener(_onHub);
     _shares?.cancel();
     _auto?.cancel();
+    _pairs?.cancel();
     _lifecycle?.dispose();
     super.dispose();
   }
@@ -128,9 +132,16 @@ class _HomeShellState extends State<HomeShell> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text('Receiving from ${t.peer.name}, a trusted device.'),
+        content: Text('Receiving from ${t.peer.name}, a paired device.'),
         action: SnackBarAction(label: 'VIEW', onPressed: () => openTransit(context, widget.hub, t)),
       ));
+  }
+
+  /// Another device asked to pair: show the code over whatever is open.
+  Future<void> _onPairAsked(PairState state) async {
+    if (!mounted) return;
+    final paired = await showPairDialog(context, widget.hub, state);
+    if (paired && mounted) _say('Paired with ${state.peer.name}.');
   }
 
   /// Puts the accept prompt over whatever screen is open when files arrive,

@@ -61,7 +61,12 @@ class LanService extends ChangeNotifier {
       } catch (_) {
         // No app folder (tests): receives cannot resume after a drop.
       }
-      port = await engine.startServer(identity.peer, Hl.transferPort, stateDir: stateDir);
+      port = await engine.startServer(
+        identity.peer,
+        Hl.transferPort,
+        stateDir: stateDir,
+        key: identity.key,
+      );
       final discovery = Discovery(me: identity.peer, transferPort: port);
       _sub = discovery.changes.listen((list) {
         devices = list;
@@ -86,7 +91,7 @@ class LanService extends ChangeNotifier {
 
   /// Applies a new device name (null: back to the platform's name).
   Future<void> rename(String? name) async {
-    final fresh = await DeviceIdentity.load(chosen: name);
+    final fresh = await DeviceIdentity.load(chosen: name, key: identity.key);
     identity = identity.id.isEmpty ? fresh : identity.withName(fresh.name);
     engine.command(SetIdentity(identity.peer));
     final d = _discovery;

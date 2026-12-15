@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0: sealed lane
+
+- **Every transfer is encrypted.** Offers, file names and control messages go over TLS 1.3; file data is sealed with ChaCha20-Poly1305 under a fresh key for each transfer. Nobody else on the network can read or change your files, or see their names.
+- **Each device has its own key,** and its device id comes from that key. An offer is only accepted if it is signed by the device it names.
+- **Pairing:** tap PAIR next to a device in Nearby and compare the 6-digit code on both screens. Paired devices carry a PAIRED tag, and nothing else can pass as them.
+- **Always accept is now for paired devices only.** Devices trusted in 1.0 are listed once in Settings, to pair again.
+- **1.0 devices** show up with an UPDATE IT tag; sending to them, or from them to 1.1, says to update instead of failing silently.
+
 ## 1.0.3
 
 - **Fixed (Android):** the GALLERY button no longer splits its label over two lines on narrower phones; GALLERY, FOLDER and CLEAR stay the same height.

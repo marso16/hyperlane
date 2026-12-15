@@ -13,9 +13,16 @@ class DiscoveredDevice {
     required this.port,
     required this.lastSeen,
     this.manual = false,
+    this.version = Hl.protocolVersion,
   });
 
   final PeerInfo info;
+
+  /// The protocol it speaks. Older ones are listed so the user knows to
+  /// update them, but cannot take files.
+  final int version;
+
+  bool get outdated => version < Hl.protocolVersion;
 
   /// Where its packets came from: the address to connect to.
   final InternetAddress address;
@@ -35,6 +42,7 @@ class DiscoveredDevice {
         port: port,
         lastSeen: lastSeen ?? this.lastSeen,
         manual: manual ?? this.manual,
+        version: version,
       );
 }
 
@@ -249,11 +257,9 @@ class Discovery {
     } catch (_) {
       return;
     }
-    if (msg is! Map ||
-        msg['app'] != 'hyperlane' ||
-        msg['v'] != Hl.protocolVersion) {
-      return;
-    }
+    // Newer versions are listed too: they say for themselves what they need.
+    final v = msg is Map ? msg['v'] : null;
+    if (msg is! Map || msg['app'] != 'hyperlane' || v is! int || v < 1) return;
     final info = PeerInfo.fromJson(msg);
     if (info.id.isEmpty || info.id == me.id) return;
     final tPort = msg['port'];
@@ -267,8 +273,10 @@ class Discovery {
       port: tPort,
       lastSeen: now,
       manual: known?.manual ?? false,
+      version: v,
     );
     final changed = known == null ||
+        known.version != v ||
         known.info.name != info.name ||
         known.address != d.address ||
         known.port != tPort;

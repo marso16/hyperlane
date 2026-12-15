@@ -4,17 +4,19 @@
 //
 // Sends one random file of sizeMB (default 2048) from this machine to itself
 // and prints the speed. Loopback has no network limit, so this measures the
-// engine itself: disk reads, checksums and writes. The receiver runs in its
-// own isolate (thread), as it would on a separate device.
+// engine itself: disk reads, TLS setup, sealing, opening and writes. The
+// receiver runs in its own isolate (thread), as it would on a separate
+// device.
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:hyperlane/core/crypto/chacha_poly.dart';
+import 'package:hyperlane/core/crypto/device_key.dart';
 import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/core/receiver.dart';
 import 'package:hyperlane/core/sender.dart';
-import 'package:hyperlane/core/xxh64.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
@@ -37,24 +39,27 @@ Future<void> main(List<String> args) async {
     await sink.close();
     stdout.writeln('done');
 
-    // Raw checksum speed, for reference.
+    // Raw cipher speed on one core, for reference.
+    final aead = ChaChaPoly(Uint8List(32));
+    final nonce = Uint8List(12);
     final sw = Stopwatch()..start();
-    var h = 0;
     for (var i = 0; i < 32; i++) {
-      h ^= Xxh64.hash(block);
+      aead.seal(nonce, block, 0, block.length);
     }
-    final hashMBs = 32 * 8 / (sw.elapsedMicroseconds / 1e6);
-    stdout.writeln('xxh64: ${hashMBs.toStringAsFixed(0)} MB/s (${h & 1})');
+    final sealMBs = 32 * 8 / (sw.elapsedMicroseconds / 1e6);
+    stdout.writeln('ChaCha20-Poly1305 seal: ${sealMBs.toStringAsFixed(0)} MB/s on one core');
 
     final dst = await Directory(p.join(tmp.path, 'dst')).create();
     final ready = ReceivePort();
     final receiver = await Isolate.spawn(_receiver, (ready.sendPort, dst.path));
     final port = await ready.first as int;
+    final key = DeviceKey.generate();
     final task = SendTask(
       host: InternetAddress.loopbackIPv4,
       port: port,
       items: [await SendItem.fromFile(src.path)],
-      me: const PeerInfo(id: 'bench', name: 'bench', os: 'LNX'),
+      me: PeerInfo(id: key.id, name: 'bench', os: 'LNX'),
+      key: key,
       streams: lanes,
     );
     final r = await task.run();
@@ -71,7 +76,8 @@ Future<void> main(List<String> args) async {
 Future<void> _receiver((SendPort, String) args) async {
   final (reply, dst) = args;
   final server = TransferServer(
-    me: const PeerInfo(id: 'recv', name: 'recv', os: 'LNX'),
+    me: const PeerInfo(id: '', name: 'recv', os: 'LNX'),
+    key: DeviceKey.generate(),
     onOffer: (_) async => ReceiveDecision.accept(dst),
   );
   reply.send(await server.start(port: 0, address: InternetAddress.loopbackIPv4));

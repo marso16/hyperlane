@@ -6,6 +6,36 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/protocol.dart';
 
+/// A device paired with this one by comparing codes. Its id is tied to its
+/// key, so nothing else can use it.
+class PairedDevice {
+  const PairedDevice({required this.name, required this.os, this.autoAccept = false});
+
+  /// Its name when last seen.
+  final String name;
+  final String os;
+
+  /// Its files arrive without asking.
+  final bool autoAccept;
+
+  PairedDevice copyWith({String? name, String? os, bool? autoAccept}) => PairedDevice(
+        name: name ?? this.name,
+        os: os ?? this.os,
+        autoAccept: autoAccept ?? this.autoAccept,
+      );
+
+  Map<String, Object> toJson() => {'name': name, 'os': os, 'auto': autoAccept};
+
+  static PairedDevice? fromJson(Object? v) {
+    if (v is! Map || v['name'] is! String) return null;
+    return PairedDevice(
+      name: v['name'] as String,
+      os: v['os'] is String ? v['os'] as String : 'DEV',
+      autoAccept: v['auto'] == true,
+    );
+  }
+}
+
 /// User settings, saved on the device.
 class SettingsStore extends ChangeNotifier {
   SettingsStore();
@@ -17,7 +47,9 @@ class SettingsStore extends ChangeNotifier {
   static const _kName = 'device.name';
   static const _kSaveDir = 'transfer.saveDir';
   static const _kStreams = 'transfer.streams';
+  /// 1.0's "always accept" list, by ids that 1.1 no longer uses.
   static const _kTrusted = 'transfer.trusted';
+  static const _kPaired = 'transfer.paired';
 
   ThemeMode themeMode = ThemeMode.dark;
 
@@ -29,9 +61,12 @@ class SettingsStore extends ChangeNotifier {
 
   int streams = Hl.defaultStreams;
 
-  /// Devices whose files are accepted without asking: device id to the name
-  /// it had when trusted.
-  Map<String, String> trusted = {};
+  /// Paired devices, by id.
+  Map<String, PairedDevice> paired = {};
+
+  /// Names of devices trusted in 1.0. Their ids changed with 1.1's keys, so
+  /// they must be paired again; Settings says so until dismissed.
+  List<String> formerlyTrusted = const [];
 
   SharedPreferences? _prefs;
 
@@ -46,7 +81,8 @@ class SettingsStore extends ChangeNotifier {
       deviceName = _clean(prefs.getString(_kName));
       saveDir = _clean(prefs.getString(_kSaveDir));
       streams = (prefs.getInt(_kStreams) ?? Hl.defaultStreams).clamp(minStreams, maxStreams);
-      trusted = _decodeTrusted(prefs.getString(_kTrusted));
+      paired = _decodePaired(prefs.getString(_kPaired));
+      formerlyTrusted = _decodeTrusted(prefs.getString(_kTrusted)).values.toList();
     } catch (_) {
       // No storage (tests, or a broken prefs file): keep the defaults.
     }
@@ -67,19 +103,67 @@ class SettingsStore extends ChangeNotifier {
     }
   }
 
-  bool isTrusted(String deviceId) => deviceId.isNotEmpty && trusted.containsKey(deviceId);
+  static Map<String, PairedDevice> _decodePaired(String? raw) {
+    if (raw == null) return {};
+    try {
+      final m = jsonDecode(raw);
+      if (m is! Map) return {};
+      return {
+        for (final e in m.entries)
+          if (e.key is String && (e.key as String).isNotEmpty && PairedDevice.fromJson(e.value) != null)
+            e.key as String: PairedDevice.fromJson(e.value)!,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
 
-  /// Accept files from [deviceId] without asking from now on.
-  void trust(String deviceId, String name) {
-    if (deviceId.isEmpty) return;
-    trusted = {...trusted, deviceId: name};
-    _prefs?.setString(_kTrusted, jsonEncode(trusted));
+  void _savePaired() {
+    _prefs?.setString(_kPaired, jsonEncode({for (final e in paired.entries) e.key: e.value.toJson()}));
     notifyListeners();
   }
 
-  void untrust(String deviceId) {
-    trusted = {...trusted}..remove(deviceId);
-    _prefs?.setString(_kTrusted, jsonEncode(trusted));
+  bool isPaired(String deviceId) => deviceId.isNotEmpty && paired.containsKey(deviceId);
+
+  /// Files from [deviceId] arrive without asking: only for paired devices.
+  bool isTrusted(String deviceId) => paired[deviceId]?.autoAccept ?? false;
+
+  /// Remembers a device both users paired by comparing codes.
+  void pair(String deviceId, String name, String os) {
+    if (deviceId.isEmpty) return;
+    final before = paired[deviceId];
+    paired = {
+      ...paired,
+      deviceId: before?.copyWith(name: name, os: os) ?? PairedDevice(name: name, os: os),
+    };
+    _savePaired();
+  }
+
+  void unpair(String deviceId) {
+    paired = {...paired}..remove(deviceId);
+    _savePaired();
+  }
+
+  /// Accept files from a paired [deviceId] without asking, or ask again.
+  void setAutoAccept(String deviceId, bool value) {
+    final d = paired[deviceId];
+    if (d == null || d.autoAccept == value) return;
+    paired = {...paired, deviceId: d.copyWith(autoAccept: value)};
+    _savePaired();
+  }
+
+  /// A paired device showed up under a new name.
+  void renamePaired(String deviceId, String name) {
+    final d = paired[deviceId];
+    if (d == null || d.name == name) return;
+    paired = {...paired, deviceId: d.copyWith(name: name)};
+    _savePaired();
+  }
+
+  /// The note about 1.0's trusted devices was read.
+  void dismissFormerlyTrusted() {
+    formerlyTrusted = const [];
+    _prefs?.remove(_kTrusted);
     notifyListeners();
   }
 

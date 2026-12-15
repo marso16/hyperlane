@@ -1,3 +1,4 @@
+import '../core/crypto/device_key.dart';
 import '../core/protocol.dart';
 import '../core/sender.dart';
 
@@ -14,12 +15,14 @@ sealed class EngineCommand {
 
 /// Opens the listening socket on [port], or any free port if it is taken.
 /// [stateDir] is the app's own folder, where unfinished receives are kept
-/// so they can resume.
+/// so they can resume. [key] is this device's key; the engine makes a
+/// throwaway one when it is missing (tests).
 class StartServer extends EngineCommand {
-  const StartServer(this.me, this.port, {this.stateDir});
+  const StartServer(this.me, this.port, {this.stateDir, this.key});
   final PeerInfo me;
   final int port;
   final String? stateDir;
+  final DeviceKey? key;
 }
 
 /// The device was renamed.
@@ -36,6 +39,8 @@ class StartSend extends EngineCommand {
     required this.items,
     required this.me,
     required this.streams,
+    this.expectId,
+    this.peerName,
   });
 
   final String id;
@@ -44,6 +49,11 @@ class StartSend extends EngineCommand {
   final List<SendItem> items;
   final PeerInfo me;
   final int streams;
+
+  /// The receiver's id (from discovery): a device with another key there
+  /// is refused.
+  final String? expectId;
+  final String? peerName;
 }
 
 /// Accepts an incoming offer into [saveDir], or declines it when null.
@@ -79,6 +89,33 @@ class DiscardTransfer extends EngineCommand {
 class CancelTransfer extends EngineCommand {
   const CancelTransfer(this.id);
   final String id;
+}
+
+/// Asks the device at [host]:[port] to pair. [id] names this pairing in
+/// the events that follow.
+class StartPair extends EngineCommand {
+  const StartPair({
+    required this.id,
+    required this.host,
+    required this.port,
+    required this.me,
+    this.expectId,
+    this.peerName,
+  });
+
+  final String id;
+  final String host;
+  final int port;
+  final PeerInfo me;
+  final String? expectId;
+  final String? peerName;
+}
+
+/// This user compared the codes of pairing [id]: they [match], or not.
+class AnswerPair extends EngineCommand {
+  const AnswerPair(this.id, this.match);
+  final String id;
+  final bool match;
 }
 
 class ShutdownEngine extends EngineCommand {
@@ -189,6 +226,26 @@ class TransferCompleted extends EngineEvent {
 
   /// Where each file landed (receive only; empty for a send).
   final List<String> savedPaths;
+}
+
+/// Both devices of a pairing know the code: show it and ask whether it
+/// matches the other screen. [incoming] when the other device asked.
+class PairCode extends EngineEvent {
+  const PairCode({required this.id, required this.peer, required this.code, required this.incoming});
+  final String id;
+  final PeerInfo peer;
+  final String code;
+  final bool incoming;
+}
+
+/// A pairing ended: [paired] when both users said the codes match.
+/// [peer] is null if the other device could not be reached.
+class PairDone extends EngineEvent {
+  const PairDone({required this.id, required this.paired, this.peer, this.reason});
+  final String id;
+  final bool paired;
+  final PeerInfo? peer;
+  final String? reason;
 }
 
 enum StopKind {

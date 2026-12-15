@@ -131,6 +131,37 @@ class PendingOffer {
   final DateTime when = DateTime.now();
 }
 
+enum PairStage {
+  /// Reaching the other device (this side asked).
+  connecting,
+
+  /// Both screens show the code: this user should compare and answer.
+  comparing,
+
+  /// This user said MATCH; waiting for the other one.
+  waiting,
+  paired,
+  failed,
+}
+
+/// One pairing, as the UI follows it.
+class PairState extends ChangeNotifier {
+  PairState({required this.id, required this.peer, required this.incoming, this.code});
+
+  final String id;
+  PeerInfo peer;
+  final bool incoming;
+  String? code;
+  PairStage stage = PairStage.connecting;
+
+  /// Why it failed.
+  String? reason;
+
+  bool get over => stage == PairStage.paired || stage == PairStage.failed;
+
+  void _update() => notifyListeners();
+}
+
 typedef SaveDirResolver = Future<({String dir, String? note})> Function(String? chosen);
 typedef FreeSpace = Future<int?> Function(String dir);
 
@@ -165,6 +196,81 @@ class TransferHub extends ChangeNotifier {
 
   /// Fires when files from a trusted device start arriving without a prompt.
   Stream<Transfer> get autoAccepted => _autoAccepted.stream;
+
+  // ------------------------------------------------------------- pairing
+
+  final _pairs = <String, PairState>{};
+  final _incomingPairs = StreamController<PairState>.broadcast();
+
+  /// Fires when another device asks to pair and both screens show the code.
+  Stream<PairState> get incomingPairs => _incomingPairs.stream;
+
+  /// Asks [device] to pair. Follow the returned state for the code.
+  PairState pair(DiscoveredDevice device) {
+    final state = PairState(id: newId(), peer: device.info, incoming: false);
+    _pairs[state.id] = state;
+    lan.engine.command(StartPair(
+      id: state.id,
+      host: device.address.address,
+      port: device.port,
+      me: lan.identity.peer,
+      expectId: device.info.id.isEmpty ? null : device.info.id,
+      peerName: device.info.name,
+    ));
+    return state;
+  }
+
+  /// This user compared the codes of pairing [id].
+  void answerPair(String id, bool match) {
+    final state = _pairs[id];
+    if (state == null || state.stage != PairStage.comparing) return;
+    state.stage = match ? PairStage.waiting : PairStage.failed;
+    if (!match) state.reason = 'You said the codes do not match. Nothing was paired.';
+    state._update();
+    lan.engine.command(AnswerPair(id, match));
+  }
+
+  /// The user closed the pairing before it finished.
+  void cancelPair(String id) {
+    final state = _pairs[id];
+    if (state == null || state.over) return;
+    state
+      ..stage = PairStage.failed
+      ..reason = 'Pairing cancelled.';
+    state._update();
+    // If the engine already has it, say no there; if the code is still on
+    // its way, the answer waits for it (see _onPairCode).
+    lan.engine.command(AnswerPair(id, false));
+  }
+
+  void _onPairCode(PairCode e) {
+    var state = _pairs[e.id];
+    if (state != null && state.over) {
+      lan.engine.command(AnswerPair(e.id, false)); // cancelled while connecting
+      return;
+    }
+    if (state == null) {
+      state = PairState(id: e.id, peer: e.peer, incoming: e.incoming);
+      _pairs[e.id] = state;
+    }
+    state
+      ..peer = e.peer
+      ..code = e.code
+      ..stage = PairStage.comparing;
+    state._update();
+    if (e.incoming) _incomingPairs.add(state);
+  }
+
+  void _onPairDone(PairDone e) {
+    final state = _pairs.remove(e.id);
+    final peer = e.peer ?? state?.peer;
+    if (e.paired && peer != null) settings.pair(peer.id, peer.name, peer.os);
+    if (state == null) return;
+    if (peer != null) state.peer = peer;
+    state.stage = e.paired ? PairStage.paired : PairStage.failed;
+    if (!e.paired && state.reason == null) state.reason = e.reason ?? 'Nothing was paired.';
+    state._update();
+  }
 
   // ------------------------------------------------------------- the ramp
 
@@ -283,6 +389,7 @@ class TransferHub extends ChangeNotifier {
   /// Sends everything on the ramp to [device].
   Transfer send(DiscoveredDevice device) {
     if (_ramp.isEmpty) throw StateError('Nothing to send');
+    if (device.outdated) throw StateError('${device.info.name} runs an older Hyperlane');
     final items = List<SendItem>.of(_ramp);
     final t = Transfer(
       id: newId(),
@@ -302,6 +409,8 @@ class TransferHub extends ChangeNotifier {
       items: items,
       me: lan.identity.peer,
       streams: settings.streams,
+      expectId: device.info.id.isEmpty ? null : device.info.id,
+      peerName: device.info.name,
     ));
     return t;
   }
@@ -436,6 +545,9 @@ class TransferHub extends ChangeNotifier {
   /// A device that dropped off may come back at a new address (another
   /// Wi-Fi, a new DHCP lease): point its waiting sends there.
   void _onLan() {
+    for (final d in lan.devices) {
+      if (settings.isPaired(d.info.id)) settings.renamePaired(d.info.id, d.info.name);
+    }
     for (final t in _transfers) {
       if (!t.sending || (t.stage != TransferStage.reconnecting && t.stage != TransferStage.interrupted)) continue;
       final d = _deviceOf(t);
@@ -552,6 +664,10 @@ class TransferHub extends ChangeNotifier {
             t._update();
             notifyListeners();
         }
+      case PairCode():
+        _onPairCode(e);
+      case PairDone():
+        _onPairDone(e);
       case ServerStarted() || ServerFailed():
         break;
     }
@@ -590,6 +706,7 @@ class TransferHub extends ChangeNotifier {
     _sub.cancel();
     lan.removeListener(_onLan);
     _autoAccepted.close();
+    _incomingPairs.close();
     super.dispose();
   }
 }

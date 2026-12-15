@@ -60,3 +60,29 @@ class CodeTag extends StatelessWidget {
     );
   }
 }
+
+/// A short word on a small plate, like the supplementary plate under a road
+/// sign: `PAIRED`, `1.0`.
+class LabelTag extends StatelessWidget {
+  const LabelTag(this.label, {super.key, this.filled = false});
+
+  final String label;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: filled ? p.accent : Colors.transparent,
+        border: Border.all(color: filled ? p.accent : p.line, width: 1.5),
+        borderRadius: const BorderRadius.all(Radius.circular(2)),
+      ),
+      child: Text(
+        label,
+        style: HlText.marker.copyWith(fontSize: 10.5, letterSpacing: 1, color: filled ? p.onAccent : p.muted),
+      ),
+    );
+  }
+}
