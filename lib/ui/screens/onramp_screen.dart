@@ -174,7 +174,8 @@ class OnRampScreen extends StatelessWidget {
                     child: SignPlate(
                       style: PlateStyle.outline,
                       onPressed: hub.loading ? null : () => _pickFiles(context, media: true),
-                      child: const Text('GALLERY'),
+                      padding: _rowPadding,
+                      child: const _RowLabel('GALLERY'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -183,7 +184,8 @@ class OnRampScreen extends StatelessWidget {
                   child: SignPlate(
                     style: PlateStyle.outline,
                     onPressed: hub.loading ? null : () => _pickFolder(context),
-                    child: const Text('FOLDER'),
+                    padding: _rowPadding,
+                    child: const _RowLabel('FOLDER'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -191,7 +193,8 @@ class OnRampScreen extends StatelessWidget {
                   child: SignPlate(
                     style: PlateStyle.outline,
                     onPressed: ramp.isEmpty || hub.loading ? null : _clear,
-                    child: const Text('CLEAR'),
+                    padding: _rowPadding,
+                    child: const _RowLabel('CLEAR'),
                   ),
                 ),
               ],
@@ -356,6 +359,33 @@ class _LoadedRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+const _rowPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 16);
+
+/// A label for the small plates under SELECT FILES. Three of them share a
+/// phone's width, so the word stays on one line and shrinks a little if it
+/// would otherwise break.
+class _RowLabel extends StatelessWidget {
+  const _RowLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    // The hidden letter keeps the full line height, so a shrunk label does
+    // not make its plate shorter than its neighbours.
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        const Opacity(opacity: 0, child: Text('X', maxLines: 1)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(text, maxLines: 1, softWrap: false),
+        ),
+      ],
     );
   }
 }

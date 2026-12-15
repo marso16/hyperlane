@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- **Fixed (Android):** the GALLERY button no longer splits its label over two lines on narrower phones; GALLERY, FOLDER and CLEAR stay the same height.
+
 ## 1.0.2
 
 - **Support Hyperlane** (from 1.0.1, which was never published).
