@@ -28,6 +28,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 .widget_preview/
-
-# Python venv for tool/make_icons.py
 .venv/
+
+# Private planning notes, kept on this computer only.
+plan.md

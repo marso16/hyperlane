@@ -94,7 +94,7 @@ flutter build windows --release               # Windows (run on Windows)
 flutter test tool/screenshots_test.dart       # redraw docs/screenshots
 ```
 
-App icons and installer artwork are generated from `assets/brand/hyperlane-logo.svg` with `tool/make_icons.py` (needs Python with `cairosvg` and `pillow`). Releases are built by GitHub Actions when a `v*` tag is pushed; see [plan.md](plan.md) for the design and history.
+App icons and installer artwork are generated from `assets/brand/hyperlane-logo.svg` with `tool/make_icons.py` (needs Python with `cairosvg` and `pillow`). Releases are built by GitHub Actions when a `v*` tag is pushed; see [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## License
 
