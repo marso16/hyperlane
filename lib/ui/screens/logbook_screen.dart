@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/discovery.dart';
+import '../../services/lan_service.dart';
 import '../../services/logbook.dart';
+import '../../services/transfer_hub.dart';
 import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
@@ -9,12 +12,15 @@ import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
+import 'transit_screen.dart';
 
 /// Logbook: every transfer, sent and received, in a dense list.
 class LogbookScreen extends StatelessWidget {
-  const LogbookScreen({super.key, required this.logbook});
+  const LogbookScreen({super.key, required this.logbook, required this.hub, required this.lan});
 
   final Logbook logbook;
+  final TransferHub hub;
+  final LanService lan;
 
   Future<void> _confirmClear(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -72,6 +78,44 @@ class LogbookScreen extends StatelessWidget {
     if (ok == true) logbook.clear();
   }
 
+  void _say(BuildContext context, String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _resend(BuildContext context, Trip trip) async {
+    if (trip.direction != TripDirection.sent || trip.outcome != TripOutcome.done) return;
+    if (trip.sourcePaths.isEmpty) {
+      _say(context, 'This trip has no source paths stored.');
+      return;
+    }
+    // Find the device in nearby or paired.
+    DiscoveredDevice? device;
+    for (final d in lan.devices) {
+      if (d.info.id == trip.peerId || d.info.name == trip.peerName) {
+        device = d;
+        break;
+      }
+    }
+    if (device == null) {
+      _say(context, 'The original device is not nearby. Use Connect by IP to add it.');
+      return;
+    }
+    try {
+      final t = await hub.resendTrip(trip, device);
+      if (t != null && context.mounted) {
+        openTransit(context, hub, t);
+      } else if (context.mounted) {
+        _say(context, 'Some files could not be found. They may have been moved or deleted.');
+      }
+    } on StateError catch (e) {
+      if (context.mounted) _say(context, e.message);
+    } catch (e) {
+      if (context.mounted) _say(context, 'Could not resend: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -102,7 +146,7 @@ class LogbookScreen extends StatelessWidget {
                 trailing: Text('${trips.length}', style: HlText.mono.copyWith(color: pal.muted)),
               ),
               const SizedBox(height: 12),
-              for (final t in trips) _TripRow(trip: t),
+              for (final t in trips) _TripRow(trip: t, onResend: t.direction == TripDirection.sent && t.outcome == TripOutcome.done ? () => _resend(context, t) : null),
               const SizedBox(height: 20),
               Align(
                 alignment: Alignment.centerLeft,
@@ -155,8 +199,9 @@ class _Total extends StatelessWidget {
 }
 
 class _TripRow extends StatelessWidget {
-  const _TripRow({required this.trip});
+  const _TripRow({required this.trip, this.onResend});
   final Trip trip;
+  final VoidCallback? onResend;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +279,15 @@ class _TripRow extends StatelessWidget {
               style: HlText.marker.copyWith(color: color, fontSize: 12, letterSpacing: 1.2),
             ),
           ),
+          if (onResend != null) ...[
+            const SizedBox(width: 8),
+            SignPlate(
+              style: PlateStyle.outline,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              onPressed: onResend,
+              child: const Text('RESEND', style: TextStyle(fontSize: 11)),
+            ),
+          ],
         ],
       ),
     );

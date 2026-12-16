@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -25,7 +26,7 @@ import '../widgets/transit_widgets.dart';
 import 'transit_screen.dart';
 
 /// On-ramp: load files, then pick a nearby device to send them to.
-class OnRampScreen extends StatelessWidget {
+class OnRampScreen extends StatefulWidget {
   const OnRampScreen({super.key, required this.lan, required this.hub});
 
   final LanService lan;
@@ -37,10 +38,48 @@ class OnRampScreen extends StatelessWidget {
   @visibleForTesting
   static bool? debugDesktopLayout;
 
+  @override
+  State<OnRampScreen> createState() => _OnRampScreenState();
+}
+
+class _OnRampScreenState extends State<OnRampScreen> {
+  final Set<String> _selectedDeviceIds = {};
+
   void _say(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  bool get _selectionMode => _selectedDeviceIds.isNotEmpty;
+
+  void _toggleDeviceSelection(String deviceId) {
+    setState(() {
+      if (_selectedDeviceIds.contains(deviceId)) {
+        _selectedDeviceIds.remove(deviceId);
+      } else {
+        _selectedDeviceIds.add(deviceId);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    setState(() => _selectedDeviceIds.clear());
+  }
+
+  Future<void> _sendToSelected(BuildContext context) async {
+    final devices = widget.lan.devices.where((d) => _selectedDeviceIds.contains(d.info.id)).toList();
+    if (devices.isEmpty) return;
+    final transfers = widget.hub.sendToMultiple(devices);
+    _clearSelection();
+    if (!context.mounted) return;
+    if (transfers.length == 1) {
+      openTransit(context, widget.hub, transfers.first);
+    } else {
+      // Open the first one; user can switch via the rail/bottom bar
+      openTransit(context, widget.hub, transfers.first);
+      _say(context, 'Sending to ${transfers.length} devices.');
+    }
   }
 
   Future<void> _pickFiles(BuildContext context, {bool media = false}) async {
@@ -54,27 +93,27 @@ class OnRampScreen extends StatelessWidget {
         androidOptions: const FilePickerAndroidOptions(
           safOptions: AndroidSAFOptions(copyToCache: false, persistGrant: false),
         ),
-        onFileLoading: (s) => hub.setLoading(s == FilePickerStatus.picking),
+        onFileLoading: (s) => widget.hub.setLoading(s == FilePickerStatus.picking),
       );
       if (android != null) {
         final uris = [for (final f in picked) f.uri.toString()];
-        hub.setLoading(uris.isNotEmpty);
+        widget.hub.setLoading(uris.isNotEmpty);
         final added = await android.loadUris(uris);
-        hub.setLoading(false);
+        widget.hub.setLoading(false);
         if (added < uris.length && context.mounted) {
           _say(context, '${uris.length - added} of them were already loaded or could not be read.');
         }
         return;
       }
-      hub.setLoading(false);
+      widget.hub.setLoading(false);
       final paths = [for (final f in picked) ?f.path];
       if (paths.isEmpty) return;
-      final added = await hub.addFiles(paths);
+      final added = await widget.hub.addFiles(paths);
       if (added < paths.length && context.mounted) {
         _say(context, '${paths.length - added} of them were already loaded or could not be read.');
       }
     } catch (e) {
-      hub.setLoading(false);
+      widget.hub.setLoading(false);
       if (context.mounted) _say(context, 'Could not open the file picker: $e');
     }
   }
@@ -83,9 +122,9 @@ class OnRampScreen extends StatelessWidget {
     final android = AndroidGlue.current;
     if (android != null) {
       try {
-        hub.setLoading(true);
+        widget.hub.setLoading(true);
         final r = await android.pickFolder();
-        hub.setLoading(false);
+        widget.hub.setLoading(false);
         if (r == null || !context.mounted) return;
         if (r.added == 0) {
           _say(context, 'That folder has no files to send.');
@@ -93,7 +132,7 @@ class OnRampScreen extends StatelessWidget {
           _say(context, 'Loaded ${r.added} files. ${r.skipped} could not be opened or were over the limit.');
         }
       } catch (e) {
-        hub.setLoading(false);
+        widget.hub.setLoading(false);
         if (context.mounted) _say(context, 'Could not open the folder: $e');
       }
       return;
@@ -101,7 +140,7 @@ class OnRampScreen extends StatelessWidget {
     try {
       final uri = await FilePicker.pickDirectory(dialogTitle: 'Folder to send');
       if (uri == null) return;
-      final added = await hub.addFolder(uri.toFilePath());
+      final added = await widget.hub.addFolder(uri.toFilePath());
       if (added == 0 && context.mounted) _say(context, 'That folder has no files to send.');
     } catch (e) {
       if (context.mounted) _say(context, 'Could not open the folder: $e');
@@ -109,28 +148,45 @@ class OnRampScreen extends StatelessWidget {
   }
 
   // On Android the glue releases opened files once nothing uses them.
-  void _clear() => hub.clearRamp();
+  void _clear() => widget.hub.clearRamp();
+
+  Future<void> _pickClipboard(BuildContext context) async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (data?.text == null || data!.text!.isEmpty) {
+        if (context.mounted) _say(context, 'Clipboard is empty.');
+        return;
+      }
+      final added = await widget.hub.addText(data.text!, 'clipboard.txt');
+      if (!context.mounted) return;
+      if (added > 0) {
+        _say(context, 'Clipboard loaded. Pick a device to send it.');
+      }
+    } catch (e) {
+      if (context.mounted) _say(context, 'Could not read clipboard: $e');
+    }
+  }
 
   void _send(BuildContext context, DiscoveredDevice device) {
     if (device.outdated) {
       _say(context, '${device.info.name} runs an older Hyperlane without encryption. Update it to send to it.');
       return;
     }
-    if (hub.ramp.isEmpty) {
+    if (widget.hub.ramp.isEmpty) {
       _say(context, 'Load some files first, then pick ${device.info.name}.');
       return;
     }
-    final t = hub.send(device);
-    openTransit(context, hub, t);
+    final t = widget.hub.send(device);
+    openTransit(context, widget.hub, t);
   }
 
   Future<void> _pair(BuildContext context, DiscoveredDevice device) async {
-    final paired = await showPairDialog(context, hub, hub.pair(device));
+    final paired = await showPairDialog(context, widget.hub, widget.hub.pair(device));
     if (paired && context.mounted) _say(context, 'Paired with ${device.info.name}.');
   }
 
   Future<void> _connect(BuildContext context) async {
-    final device = await showConnectDialog(context, lan);
+    final device = await showConnectDialog(context, widget.lan);
     if (device != null && context.mounted) {
       _say(context, '${device.info.name} added to Nearby.');
     }
@@ -138,12 +194,14 @@ class OnRampScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hub = widget.hub;
+    final lan = widget.lan;
     return ListenableBuilder(
       listenable: Listenable.merge([lan, hub, hub.settings]),
       builder: (context, _) {
         final p = HlPalette.of(context);
         final ramp = hub.ramp;
-        final desktop = debugDesktopLayout ?? (!Platform.isAndroid && !Platform.isIOS);
+        final desktop = OnRampScreen.debugDesktopLayout ?? (!Platform.isAndroid && !Platform.isIOS);
         return ScreenFrame(
           title: 'On-ramp',
           caption: 'Load files, pick a device, go.',
@@ -202,6 +260,15 @@ class OnRampScreen extends StatelessWidget {
                 Expanded(
                   child: SignPlate(
                     style: PlateStyle.outline,
+                    onPressed: hub.loading ? null : () => _pickClipboard(context),
+                    padding: _rowPadding,
+                    child: const _RowLabel('CLIPBOARD'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SignPlate(
+                    style: PlateStyle.outline,
                     onPressed: ramp.isEmpty || hub.loading ? null : _clear,
                     padding: _rowPadding,
                     child: const _RowLabel('CLEAR'),
@@ -237,17 +304,17 @@ class OnRampScreen extends StatelessWidget {
                 lanes: 1,
               )
             else ...[
-              for (var i = 0; i < ramp.length && i < _previewRows; i++)
+              for (var i = 0; i < ramp.length && i < OnRampScreen._previewRows; i++)
                 _LoadedRow(
                   name: ramp[i].relativePath,
                   size: ramp[i].size,
-                  onRemove: () => hub.removeFromRamp(i),
+                  onRemove: () => widget.hub.removeFromRamp(i),
                 ),
-              if (ramp.length > _previewRows)
+              if (ramp.length > OnRampScreen._previewRows)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    'and ${ramp.length - _previewRows} more',
+                    'and ${ramp.length - OnRampScreen._previewRows} more',
                     style: TextStyle(color: p.muted, fontSize: 13),
                   ),
                 ),
@@ -281,7 +348,25 @@ class OnRampScreen extends StatelessWidget {
                 ),
               )
             else ...[
-              if (ramp.isNotEmpty)
+              if (_selectionMode) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'SELECTED: ${_selectedDeviceIds.length} ${_selectedDeviceIds.length == 1 ? 'DEVICE' : 'DEVICES'}',
+                          style: TextStyle(color: p.muted, fontSize: 14),
+                        ),
+                      ),
+                      SignPlate(
+                        onPressed: ramp.isEmpty ? null : () => _sendToSelected(context),
+                        child: const Text('SEND TO SELECTED'),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (ramp.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
@@ -293,7 +378,10 @@ class OnRampScreen extends StatelessWidget {
                 DevicePlate(
                   device: d,
                   onTap: () => _send(context, d),
+                  onSelect: () => _toggleDeviceSelection(d.info.id),
                   paired: hub.settings.isPaired(d.info.id),
+                  selected: _selectedDeviceIds.contains(d.info.id),
+                  selectionMode: _selectionMode,
                   onPair: d.outdated || hub.settings.isPaired(d.info.id) ? null : () => _pair(context, d),
                 ),
                 const SizedBox(height: 8),

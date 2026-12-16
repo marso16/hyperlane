@@ -6,6 +6,7 @@ import 'package:hyperlane/core/discovery.dart';
 import 'package:hyperlane/core/protocol.dart';
 import 'package:hyperlane/engine/transfer_engine.dart';
 import 'package:hyperlane/services/lan_service.dart';
+import 'package:hyperlane/ui/widgets/plate_toggle.dart';
 
 import 'widget_test.dart' show FakeEngine, device, idleHub, phone;
 
@@ -155,13 +156,15 @@ void main() {
     await tester.pump();
 
     expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Asks before sending'), findsOneWidget);
-    hub.settings.setAutoAccept(pixelId, true);
+    expect(find.text('Always ask'), findsOneWidget);
+    // Toggle auto-accept; the PlateToggle should change visually.
+    await tester.tap(find.byType(PlateToggle).first);
     await tester.pump();
-    expect(find.text('Sends without asking'), findsOneWidget);
+    expect(hub.settings.paired[pixelId]!.autoAccept, isTrue);
 
     await tester.tap(find.text('UNPAIR'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(hub.settings.isPaired(pixelId), isFalse);
     expect(find.text('None yet'), findsOneWidget);
   });

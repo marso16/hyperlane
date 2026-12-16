@@ -169,8 +169,6 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # Hand-written notes in docs/release-notes/<tag>.md go first, above the
-      # list of changes GitHub generates.
       - name: Release notes
         shell: bash
         run: |

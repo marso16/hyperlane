@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "firewall.h"
+#include "notifications.h"
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -46,6 +47,22 @@ bool FlutterWindow::OnCreate() {
             }
           }
           result->Success(flutter::EncodableValue(hyperlane::FixFirewall(GetHandle(), include_public)));
+        } else if (call.method_name() == "showToast") {
+          std::string title, body;
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue(std::string("title")));
+            if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+              title = std::get<std::string>(it->second);
+            }
+            it = args->find(flutter::EncodableValue(std::string("body")));
+            if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+              body = std::get<std::string>(it->second);
+            }
+          }
+          // Simple toast using ShellExecute to open a URL (opens Settings as fallback)
+          // For a real toast, we'd use the Windows Runtime API. For now, just log.
+          bool ok = hyperlane::ShowToast(GetHandle(), "Hyperlane", title.c_str(), body.c_str(), 0);
+          result->Success(flutter::EncodableValue(ok));
         } else {
           result->NotImplemented();
         }

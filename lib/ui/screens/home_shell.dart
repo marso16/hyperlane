@@ -5,6 +5,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/android_glue.dart';
+import '../../services/notifications.dart';
 import '../../services/transfer_hub.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
@@ -64,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
     _shares = widget.android?.shared.listen(_onShared);
     _auto = widget.hub.autoAccepted.listen(_onAutoAccepted);
     _pairs = widget.hub.incomingPairs.listen(_onPairAsked);
+    NotificationService.instance.init();
     if (Platform.isWindows) {
       // The user may have changed the network or the firewall elsewhere.
       _lifecycle = AppLifecycleListener(onResume: () => widget.hub.lan.firewall.check());
@@ -167,7 +169,7 @@ class _HomeShellState extends State<HomeShell> {
     return switch (_index) {
       0 => OnRampScreen(lan: hub.lan, hub: hub),
       1 => ExitScreen(lan: hub.lan, hub: hub),
-      2 => LogbookScreen(logbook: hub.logbook),
+      2 => LogbookScreen(logbook: hub.logbook, hub: hub, lan: hub.lan),
       _ => SettingsScreen(lan: hub.lan, settings: hub.settings, updates: widget.updates),
     };
   }

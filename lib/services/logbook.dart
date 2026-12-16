@@ -22,6 +22,8 @@ class Trip {
     required this.when,
     this.firstFile,
     this.folder,
+    this.sourcePaths = const [],
+    this.peerId,
   });
 
   final TripDirection direction;
@@ -40,6 +42,12 @@ class Trip {
   /// Where received files were saved.
   final String? folder;
 
+  /// Local paths of the files sent (for resend). Only for sent trips.
+  final List<String> sourcePaths;
+
+  /// The peer's device id (for pairing check on resend).
+  final String? peerId;
+
   /// Average bytes per second, or 0 if too short to tell.
   double get averageSpeed =>
       elapsed.inMicroseconds <= 0 ? 0 : movedBytes / (elapsed.inMicroseconds / 1e6);
@@ -56,6 +64,8 @@ class Trip {
         'w': when.millisecondsSinceEpoch,
         if (firstFile != null) 'ff': firstFile,
         if (folder != null) 'dir': folder,
+        if (sourcePaths.isNotEmpty) 'sp': sourcePaths,
+        if (peerId != null) 'pi': peerId,
       };
 
   static Trip? fromJson(Object? j) {
@@ -73,6 +83,8 @@ class Trip {
         when: DateTime.fromMillisecondsSinceEpoch(j['w'] as int),
         firstFile: j['ff'] as String?,
         folder: j['dir'] as String?,
+        sourcePaths: (j['sp'] as List?)?.cast<String>() ?? const [],
+        peerId: j['pi'] as String?,
       );
     } catch (_) {
       return null;

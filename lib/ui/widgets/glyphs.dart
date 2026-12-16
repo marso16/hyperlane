@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Hyperlane's own line glyphs, drawn in code with square ends so they match
 /// the sign lettering and never depend on a font having the character.
-enum Glyph { arrow, back, plus, minus, cross }
+enum Glyph { arrow, back, plus, minus, cross, check }
 
 class GlyphIcon extends StatelessWidget {
   const GlyphIcon(this.glyph, {super.key, this.size = 20, this.color});
@@ -65,6 +65,14 @@ class _GlyphPainter extends CustomPainter {
       case Glyph.cross:
         canvas.drawLine(Offset(w * 0.24, w * 0.24), Offset(w * 0.76, w * 0.76), paint);
         canvas.drawLine(Offset(w * 0.76, w * 0.24), Offset(w * 0.24, w * 0.76), paint);
+      case Glyph.check:
+        canvas.drawPath(
+          Path()
+            ..moveTo(w * 0.2, w * 0.5)
+            ..lineTo(w * 0.45, w * 0.75)
+            ..lineTo(w * 0.8, w * 0.2),
+          paint,
+        );
     }
   }
 
