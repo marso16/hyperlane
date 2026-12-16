@@ -1,6 +1,5 @@
 package dev.hyperlane.hyperlane
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
@@ -23,13 +22,14 @@ import java.util.concurrent.Executors
  * network. Once both are on it, normal LAN discovery takes over.
  *
  * Local-only hotspot is available from Android 10 (API 29). Older Androids
- * report that it is unsupported; Wi-Fi Direct would be the fallback there.
+ * report that it is unsupported.
  */
 class HotspotService(private val context: Context) {
     private val wifi = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var channel: MethodChannel? = null
+    private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
 
     fun attachTo(engine: FlutterEngine) {
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.hyperlane/hotspot").apply {
@@ -37,13 +37,22 @@ class HotspotService(private val context: Context) {
                 when (call.method) {
                     "isAvailable" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                     "startHotspot" -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            result.error("unsupported", "Local-only hotspot requires Android 10 or later.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (reservation != null) {
+                            result.error("busy", "A hotspot is already running.", null)
+                            return@setMethodCallHandler
+                        }
                         val reply = object : WifiManager.LocalOnlyHotspotCallback() {
-                            override fun onStarted(hotspot: WifiManager.LocalOnlyHotspotReservation) {
+                            override fun onStarted(res: WifiManager.LocalOnlyHotspotReservation) {
                                 main.post {
-                                    result.success(mapOf(
-                                        "ssid" to hotspot.wifiConfiguration.ssid,
-                                        "password" to hotspot.wifiConfiguration.preSharedKey,
-                                    ))
+                                    reservation = res
+                                    val config = res.wifiConfiguration
+                                    val ssid = config.ssid?.toString()?.trimStart('"')?.trimEnd('"') ?: ""
+                                    val password = config.preSharedKey ?: ""
+                                    result.success(mapOf("ssid" to ssid, "password" to password))
                                 }
                             }
                             override fun onFailed(reason: Int) {
@@ -61,12 +70,17 @@ class HotspotService(private val context: Context) {
                         }
                     }
                     "stopHotspot" -> {
-                        wifi.stopLocalOnlyHotspot()
+                        reservation?.close()
+                        reservation = null
                         result.success(null)
                     }
                     "joinNetwork" -> {
                         val ssid = call.argument<String>("ssid") ?: ""
                         val password = call.argument<String>("password") ?: ""
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            result.error("unsupported", "Joining a network this way requires Android 10 or later.", null)
+                            return@setMethodCallHandler
+                        }
                         io.execute {
                             try {
                                 val specifier = WifiNetworkSpecifier.Builder()
@@ -76,15 +90,15 @@ class HotspotService(private val context: Context) {
                                 val intent = Intent(WifiManager.ACTION_WIFI_NETWORK_SPECIFIER_CONNECTION)
                                 intent.putExtra(WifiManager.EXTRA_WIFI_NETWORK_SPECIFIER, specifier)
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                // This posts a system dialog to the user to confirm joining.
-                                context.startActivity(intent)
-                                main.post { result.success(null) }
+                                main.post {
+                                    context.startActivity(intent)
+                                    result.success(null)
+                                }
                             } catch (e: Exception) {
                                 main.post { result.error("error", e.message, null) }
                             }
                         }
                     }
-                    "gatewayAddress" -> result.success(localGatewayAddress())
                     else -> result.notImplemented()
                 }
             }
@@ -94,31 +108,8 @@ class HotspotService(private val context: Context) {
     fun detach() {
         channel?.setMethodCallHandler(null)
         channel = null
+        reservation?.close()
+        reservation = null
         io.shutdown()
-    }
-
-    /** The hotspot's gateway address, e.g. 192.168.43.1, for the QR code. */
-    private fun localGatewayAddress(): String? {
-        return try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val iface = interfaces.nextElement()
-                val addrs = iface.getInterfaceAddresses()
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement().address
-                    if (addr.isSiteLocalAddress && !addr.isLoopbackAddress &&
-                        addr.hostAddress.startsWith("192.168.")) {
-                        return addr.hostAddress
-                    }
-                }
-            }
-            null
-        } catch (e: SocketException) {
-            null
-        }
-    }
-
-    companion object {
-        const val CHANNEL = "dev.hyperlane/hotspot"
     }
 }

@@ -31,3 +31,4 @@ app.*.map.json
 .venv/
 plan.md
 test-builds/
+.claude
