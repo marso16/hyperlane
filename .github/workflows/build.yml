@@ -156,10 +156,105 @@ jobs:
             dist/hyperlane-windows-x64.msi
           if-no-files-found: error
 
+  linux:
+    name: Linux x64
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev desktop-file-utils appstream
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      - name: Work out version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Building version $name (build ${{ github.run_number }})"
+
+      - run: >-
+          flutter build linux --release
+          --build-name=${{ steps.ver.outputs.name }}
+          --build-number=${{ github.run_number }}
+
+      - name: Package .deb and AppImage
+        run: |
+          desktop-file-validate linux/packaging/hyperlane.desktop
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          bash linux/packaging/package.sh --version "${{ steps.ver.outputs.name }}" --appimagetool /tmp/appimagetool
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hyperlane-linux
+          path: |
+            dist/hyperlane-linux-x64.deb
+            dist/hyperlane-linux-x64.AppImage
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      - name: Work out version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Building version $name (build ${{ github.run_number }})"
+
+      - run: >-
+          flutter build macos --release
+          --build-name=${{ steps.ver.outputs.name }}
+          --build-number=${{ github.run_number }}
+
+      - name: Package .dmg
+        run: |
+          lipo -info build/macos/Build/Products/Release/Hyperlane.app/Contents/MacOS/Hyperlane
+          mkdir -p dist dmg-stage
+          cp -R build/macos/Build/Products/Release/Hyperlane.app dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "Hyperlane" -srcfolder dmg-stage -ov -format UDZO dist/hyperlane-macos-universal.dmg
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hyperlane-macos
+          path: dist/hyperlane-macos-universal.dmg
+          if-no-files-found: error
+
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows]
+    needs: [android, windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -29,6 +29,5 @@ app.*.map.json
 /android/app/release
 .widget_preview/
 .venv/
-
-# Private planning notes, kept on this computer only.
 plan.md
+test-builds/

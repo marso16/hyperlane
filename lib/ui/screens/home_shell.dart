@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/android_glue.dart';
+import '../../services/launch_paths.dart';
 import '../../services/notifications.dart';
 import '../../services/transfer_hub.dart';
 import '../../update/update_controller.dart';
@@ -27,13 +29,22 @@ import 'updates_section.dart';
 /// bottom bar. Neither uses pill indicators or round icon buttons: the active
 /// tab is marked with an amber lane bar.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.hub, required this.updates, this.android});
+  const HomeShell({
+    super.key,
+    required this.hub,
+    required this.updates,
+    this.android,
+    this.initialPaths = const [],
+  });
 
   final TransferHub hub;
   final UpdateController updates;
 
   /// "Share to Hyperlane" arrives through it on Android.
   final AndroidGlue? android;
+
+  /// File or folder paths passed when the app was started.
+  final List<String> initialPaths;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -57,6 +68,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _dragging = false;
 
   static final _desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  static const _windowsChannel = MethodChannel('dev.hyperlane/windows');
 
   @override
   void initState() {
@@ -66,14 +78,44 @@ class _HomeShellState extends State<HomeShell> {
     _auto = widget.hub.autoAccepted.listen(_onAutoAccepted);
     _pairs = widget.hub.incomingPairs.listen(_onPairAsked);
     NotificationService.instance.init();
+    if (widget.initialPaths.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadExternalPaths(widget.initialPaths));
+    }
     if (Platform.isWindows) {
       // The user may have changed the network or the firewall elsewhere.
       _lifecycle = AppLifecycleListener(onResume: () => widget.hub.lan.firewall.check());
+      _windowsChannel.setMethodCallHandler(_onWindowsCall);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _takePendingWindowsPaths());
     }
+  }
+
+  Future<void> _onWindowsCall(MethodCall call) async {
+    if (call.method == 'openPaths' && call.arguments is List) {
+      final paths = [for (final a in call.arguments as List) '$a'];
+      await _loadExternalPaths(paths);
+    }
+  }
+
+  Future<void> _takePendingWindowsPaths() async {
+    try {
+      final pending = await _windowsChannel.invokeListMethod<String>('takePendingPaths');
+      if (pending != null && pending.isNotEmpty) {
+        await _loadExternalPaths(pending);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadExternalPaths(Iterable<String> rawPaths) async {
+    if (!mounted) return;
+    final res = await loadPathsOntoRamp(widget.hub, rawPaths);
+    if (!mounted || res.offered == 0) return;
+    setState(() => _index = 0);
+    _say(describeLoadedItems(res.offered, res.added));
   }
 
   @override
   void dispose() {
+    if (Platform.isWindows) _windowsChannel.setMethodCallHandler(null);
     widget.hub.removeListener(_onHub);
     _shares?.cancel();
     _auto?.cancel();
@@ -94,27 +136,12 @@ class _HomeShellState extends State<HomeShell> {
       _dragging = false;
       _index = 0;
     });
-    final hub = widget.hub;
-    var offered = 0;
-    var added = 0;
-    for (final item in details.files) {
-      final path = item.path;
-      if (path.isEmpty) continue;
-      offered++;
-      if (await FileSystemEntity.isDirectory(path)) {
-        added += await hub.addFolder(path) > 0 ? 1 : 0;
-      } else {
-        added += await hub.addFiles([path]);
-      }
-    }
-    if (!mounted || offered == 0) return;
-    if (added == 0) {
-      _say('Nothing new to load: already on the ramp, empty, or not readable.');
-    } else if (added < offered) {
-      _say('Loaded $added of $offered. The rest were already loaded or could not be read.');
-    } else {
-      _say(offered == 1 ? 'Loaded. Pick a device to send it.' : 'Loaded $offered items. Pick a device to send them.');
-    }
+    final res = await loadPathsOntoRamp(
+      widget.hub,
+      [for (final item in details.files) item.path],
+    );
+    if (!mounted || res.offered == 0) return;
+    _say(describeLoadedItems(res.offered, res.added));
   }
 
   /// Files shared from another app land on the ramp: show it.

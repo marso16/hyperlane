@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hyperlane
+Comment=Super-fast file transfer over your local network
+Exec=hyperlane %U
+Icon=hyperlane
+Terminal=false
+Categories=Network;Utility;FileTransfer;
+StartupWMClass=dev.hyperlane.hyperlane

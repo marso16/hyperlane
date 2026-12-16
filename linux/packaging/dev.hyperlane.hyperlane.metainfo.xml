@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata. package.sh fills in @VERSION@ and @DATE@. -->
+<component type="desktop-application">
+  <id>dev.hyperlane.hyperlane</id>
+  <name>Hyperlane</name>
+  <summary>Super-fast file transfer over your local network</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.hyperlane">
+    <name>Hyperlane</name>
+  </developer>
+
+  <description>
+    <p>
+      Hyperlane sends files, folders and text between your computers and phones
+      over the local network, as fast as the network allows.
+    </p>
+    <ul>
+      <li>Every transfer is encrypted end to end</li>
+      <li>Pair devices once with a 6-digit code</li>
+      <li>Interrupted transfers resume where they stopped</li>
+      <li>Send to several devices at once</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">dev.hyperlane.hyperlane.desktop</launchable>
+  <provides>
+    <binary>hyperlane</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/marso16/hyperlane</url>
+  <url type="bugtracker">https://github.com/marso16/hyperlane/issues</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Sending a folder to a phone</caption>
+      <image>https://raw.githubusercontent.com/marso16/hyperlane/main/docs/screenshots/desktop-transit.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choosing files and a nearby device</caption>
+      <image>https://raw.githubusercontent.com/marso16/hyperlane/main/docs/screenshots/desktop-onramp.png</image>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Network</category>
+    <category>Utility</category>
+  </categories>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <url type="details">https://github.com/marso16/hyperlane/releases/tag/v@VERSION@</url>
+    </release>
+  </releases>
+</component>

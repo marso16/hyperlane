@@ -177,11 +177,15 @@ class TransferServer {
   /// connections, a lane hello for sealed data, or a 1.0 frame.
   Future<void> _handle(Socket raw) async {
     Socket socket = raw;
+    // Write errors (a tick to a peer that vanished) arrive through `done`;
+    // reads and flushes already end the session, so don't leave it unhandled.
+    raw.done.ignore();
     try {
       final peeked = await Peeked.of(raw);
       switch (peeked.first) {
         case Peeked.tlsHandshake:
           final tls = socket = await peeked.secure(_tls).timeout(const Duration(seconds: 10));
+          tls.done.ignore();
           await _handleSecure(tls);
         case FrameType.lane:
           final reader = ByteReader(peeked.input);

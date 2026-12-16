@@ -9,6 +9,7 @@ Writes:
   android/.../drawable/ic_launcher_foreground.xml   adaptive-icon mark (vector)
   android/.../mipmap-anydpi-v26/ic_launcher.xml     adaptive icon: asphalt + mark
   assets/brand/hyperlane-logo-512.png        for the README and the web
+  macos/.../AppIcon.appiconset/app_icon_*.png  macOS app icon sizes
   windows/installer/banner.bmp, dialog.bmp   artwork for the .msi setup screens
 """
 import io
@@ -145,6 +146,14 @@ def installer_bitmaps() -> None:
     print('wrote installer banner.bmp and dialog.bmp')
 
 
+def macos_icons() -> None:
+    folder = ROOT / 'macos/Runner/Assets.xcassets/AppIcon.appiconset'
+    for size in [16, 32, 64, 128, 256, 512, 1024]:
+        out = folder / f'app_icon_{size}.png'
+        render(size).save(out)
+        print('wrote', out.relative_to(ROOT))
+
+
 def readme_png() -> None:
     out = ROOT / 'assets/brand/hyperlane-logo-512.png'
     render(512).save(out)
@@ -155,5 +164,6 @@ if __name__ == '__main__':
     windows_ico()
     android_bitmaps()
     android_adaptive()
+    macos_icons()
     installer_bitmaps()
     readme_png()

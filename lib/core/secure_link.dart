@@ -67,6 +67,10 @@ Future<SecureLink> connectSecure(
   Duration timeout = const Duration(seconds: 8),
 }) async {
   final raw = await Socket.connect(host, port, timeout: timeout);
+  // A write to a link that has died fails through `done`, not where it was
+  // made. Reads and flushes already report it, so keep it from going
+  // unhandled.
+  raw.done.ignore();
   String? seen;
   final SecureSocket socket;
   try {
@@ -86,6 +90,7 @@ Future<SecureLink> connectSecure(
     if (await _speaksV1(host, port)) throw PeerOutdated(expectName);
     throw const HandshakeFailed();
   }
+  socket.done.ignore();
   final der = socket.peerCertificate?.der;
   final point = der == null ? null : DeviceKey.pointOfCert(der);
   final id = point == null ? null : DeviceKey.idOf(point);

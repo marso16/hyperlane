@@ -13,13 +13,17 @@ import 'ui/theme/theme.dart';
 import 'update/update_controller.dart';
 
 class HyperlaneApp extends StatefulWidget {
-  const HyperlaneApp({super.key, this.updates, this.hub});
+  const HyperlaneApp({super.key, this.updates, this.hub, this.initialPaths = const []});
 
   /// Injectable for tests; the app creates its own otherwise. An injected
   /// [hub] brings its own LAN service, settings and logbook, which the app
   /// then neither starts nor disposes.
   final UpdateController? updates;
   final TransferHub? hub;
+
+  /// File or folder paths passed on the command line (for example Explorer's
+  /// "Send with Hyperlane" or a Linux `.desktop` launch).
+  final List<String> initialPaths;
 
   @override
   State<HyperlaneApp> createState() => _HyperlaneAppState();
@@ -73,7 +77,12 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
         theme: buildTheme(HlPalette.light, Brightness.light),
         darkTheme: buildTheme(HlPalette.dark, Brightness.dark),
         themeMode: _hub.settings.themeMode,
-        home: HomeShell(hub: _hub, updates: _updates, android: _android),
+        home: HomeShell(
+          hub: _hub,
+          updates: _updates,
+          android: _android,
+          initialPaths: widget.initialPaths,
+        ),
       ),
     );
   }
