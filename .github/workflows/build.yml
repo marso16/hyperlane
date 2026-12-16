@@ -206,7 +206,7 @@ jobs:
             dist/hyperlane-linux-x64.AppImage
           if-no-files-found: error
 
-  # !!!!!!!!!!!!!!!!!!!!!! I MANUALLY STOPPED THIS FOR NOW !!!!!!!!!!!!!!!!!!!!!!
+  # !!!!!!!!!!!!!!! I MANUALLY STOPPED THIS FOR NOW !!!!!!!!!!!!!!!
   # macos:
   #   name: macOS universal
   #   needs: test
@@ -255,7 +255,8 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows, linux, macos]
+    # needs: [android, windows, linux, macos]
+    needs: [android, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
