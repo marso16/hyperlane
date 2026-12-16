@@ -314,6 +314,7 @@ class SendTask {
   Future<Socket> _connectLane() async {
     if (_cancelled) throw const TransferCancelled('Cancelled.');
     final s = await Socket.connect(host, port, timeout: const Duration(seconds: 8));
+    s.done.ignore(); // write errors already surface through flush and reads
     if (_cancelled) {
       s.destroy();
       throw const TransferCancelled('Cancelled.');
