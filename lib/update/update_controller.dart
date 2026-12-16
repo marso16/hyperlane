@@ -25,7 +25,7 @@ enum UpdateStage {
   installing,
   failed,
 
-  /// Not Android or Windows (e.g. running tests on Linux).
+  /// Not a supported packaged platform (for example Linux ARM64 or tests).
   unsupported,
 }
 

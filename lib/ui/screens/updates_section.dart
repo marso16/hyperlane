@@ -66,7 +66,7 @@ class _Status extends StatelessWidget {
 
     switch (c.stage) {
       case UpdateStage.unsupported:
-        return Text('Updates are available in the Windows and Android apps.', style: muted);
+        return Text('Updates are available in the Android, Windows, macOS and Linux x64 apps.', style: muted);
 
       case UpdateStage.idle:
         return checkButton('CHECK FOR UPDATES');

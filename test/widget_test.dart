@@ -271,6 +271,23 @@ void main() {
     expect(hub.settings.streams, 1);
   });
 
+  testWidgets('initialPaths loads files onto the On-ramp on launch', (tester) async {
+    phone(tester);
+    final tmp = Directory.systemTemp.createTempSync('hl_init_paths');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final file = File(p.join(tmp.path, 'launch.txt'))..writeAsStringSync('hello');
+
+    final hub = idleHub(FakeEngine());
+    await tester.pumpWidget(HyperlaneApp(hub: hub, initialPaths: [file.path]));
+    for (var i = 0; i < 40 && hub.ramp.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+
+    expect(hub.ramp.map((e) => e.relativePath), ['launch.txt']);
+    expect(find.text('launch.txt'), findsOneWidget);
+  });
+
   test('parseAddress', () {
     expect(parseAddress(' 192.168.1.20 ').$2, Hl.transferPort);
     expect(parseAddress('10.0.0.5:6000').$2, 6000);

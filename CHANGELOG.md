@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0: more desktops
+
+- **Linux:** AppImage (`hyperlane-linux-x64.AppImage`) and `.deb` (`hyperlane-linux-x64.deb`) builds with desktop integration, drag and drop, and in-app updates.
+- **macOS:** universal `.dmg` (`hyperlane-macos-universal.dmg`) for Apple Silicon and Intel, with drag and drop, Downloads save folder, and in-app updates.
+- **Windows right-click menu:** the `.msi` installer adds **"Send with Hyperlane"** to the Explorer context menu for files and folders (per-user, no admin prompt), forwarding selections into the running window on the On-ramp.
+
+## 1.2.0: everyday sharing
+
+- **Text and clipboard:** send notes or the clipboard directly, or receive them to the clipboard.
+- **Multi-device send:** select several devices under Nearby and send to all of them at once.
+- **Resend from Logbook:** send a past transfer again when its files are still on disk.
+- **Windows notifications:** toast notifications for incoming and finished transfers.
+- **Accept rules per paired device:** always accept, accept only media, or always ask, plus a custom receive folder per device.
+
 ## 1.1.0: sealed lane
 
 - **Every transfer is encrypted.** Offers, file names and control messages go over TLS 1.3; file data is sealed with ChaCha20-Poly1305 under a fresh key for each transfer. Nobody else on the network can read or change your files, or see their names.

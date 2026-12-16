@@ -63,6 +63,15 @@ bool FlutterWindow::OnCreate() {
           // For a real toast, we'd use the Windows Runtime API. For now, just log.
           bool ok = hyperlane::ShowToast(GetHandle(), "Hyperlane", title.c_str(), body.c_str(), 0);
           result->Success(flutter::EncodableValue(ok));
+        } else if (call.method_name() == "takePendingPaths") {
+          dart_ready_ = true;
+          flutter::EncodableList list;
+          list.reserve(pending_paths_.size());
+          for (const auto& path : pending_paths_) {
+            list.emplace_back(path);
+          }
+          pending_paths_.clear();
+          result->Success(flutter::EncodableValue(std::move(list)));
         } else {
           result->NotImplemented();
         }
@@ -106,6 +115,48 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_COPYDATA: {
+      const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (cds != nullptr && cds->dwData == 0x484C5031 && cds->cbData > 0 &&
+          cds->lpData != nullptr) {
+        const char* data = static_cast<const char*>(cds->lpData);
+        const size_t size = cds->cbData;
+        std::vector<std::string> paths;
+        size_t start = 0;
+        for (size_t i = 0; i < size; ++i) {
+          if (data[i] == '\0') {
+            if (i > start) {
+              paths.emplace_back(data + start, i - start);
+            }
+            start = i + 1;
+          }
+        }
+        if (start < size) {
+          paths.emplace_back(data + start, size - start);
+        }
+        if (::IsIconic(hwnd)) {
+          ::ShowWindow(hwnd, SW_RESTORE);
+        }
+        ::SetForegroundWindow(hwnd);
+        if (!paths.empty()) {
+          if (dart_ready_ && windows_channel_) {
+            flutter::EncodableList list;
+            list.reserve(paths.size());
+            for (const auto& path : paths) {
+              list.emplace_back(path);
+            }
+            windows_channel_->InvokeMethod(
+                "openPaths",
+                std::make_unique<flutter::EncodableValue>(std::move(list)));
+          } else {
+            pending_paths_.insert(pending_paths_.end(), paths.begin(),
+                                  paths.end());
+          }
+        }
+        return TRUE;
+      }
+      break;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

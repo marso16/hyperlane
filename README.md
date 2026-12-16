@@ -2,7 +2,7 @@
 
 # Hyperlane
 
-Super-fast file transfer over your local network, for **Windows** and **Android**.
+Super-fast file transfer over your local network, for **Windows**, **macOS**, **Linux** and **Android**.
 No cloud, no account, no internet: files go straight from one device to the other.
 
 <img src="docs/screenshots/desktop-transit.png" alt="Hyperlane on Windows sending a folder to a phone at 83 MB/s" width="100%">
@@ -22,7 +22,8 @@ No cloud, no account, no internet: files go straight from one device to the othe
 - **Pairs your own devices:** compare a 6-digit code once, and nothing else can pass as them. Paired devices can send to each other without asking.
 - **Asks first:** nothing lands on a device until it accepts, unless the sender is a paired device you allowed to send without asking.
 - **Checked end to end:** a damaged chunk is noticed and sent again. Files that would not fit are refused up front.
-- **Windows:** drag files and folders onto the window, and get told (and helped) when Windows Firewall is in the way.
+- **Windows:** drag files and folders onto the window, right-click any file or folder in Explorer to **Send with Hyperlane**, and get told (and helped) when Windows Firewall is in the way.
+- **macOS and Linux:** drag files and folders onto the window, pick any save folder in Settings, and update from inside the app.
 - **Android:** share to Hyperlane from any app, send whole folders, and keep transferring with the screen off.
 - **Updates itself** from this repository's releases, after checking each download.
 
@@ -36,19 +37,27 @@ Get the latest version from the [Releases page](../../releases).
 Most phones from the last few years need `hyperlane-arm64-v8a.apk`. Older 32-bit phones need `hyperlane-armeabi-v7a.apk`. Android asks once to allow installing apps from your browser or file manager.
 
 ### Windows
-- **Installer (recommended):** run `hyperlane-windows-x64.msi`. It installs for your user only (no admin prompt) into `%LocalAppData%\Programs\Hyperlane`, adds a Start menu entry, and in the *Custom Setup* step lets you choose whether to add a **desktop shortcut**. Uninstall it from *Settings > Apps > Installed apps*.
+- **Installer (recommended):** run `hyperlane-windows-x64.msi`. It installs for your user only (no admin prompt) into `%LocalAppData%\Programs\Hyperlane`, adds a Start menu entry, and in *Custom Setup* lets you choose the **desktop shortcut** and the **"Send with Hyperlane"** right-click menu in Explorer (both on by default). Uninstall it from *Settings > Apps > Installed apps*.
 - **Portable:** unzip `hyperlane-windows-x64.zip` anywhere and run `hyperlane.exe`.
 
 The installer is not code-signed, so Windows SmartScreen may say "Windows protected your PC": choose **More info > Run anyway**. When Windows Firewall asks, allow Hyperlane on **private networks**, or other devices will not find it. If that prompt was cancelled, or the network is set to Public, Hyperlane says so on its On-ramp and Exit screens and can fix it with one admin prompt.
 
+### macOS
+- Download `hyperlane-macos-universal.dmg` (works on both Apple Silicon and Intel Macs) and drag **Hyperlane** to **Applications**.
+- The app is unsigned at first, so macOS Gatekeeper may ask before the first launch: right-click **Hyperlane** in Applications and choose **Open** (or allow it under *System Settings > Privacy & Security*).
+
+### Linux
+- **Debian / Ubuntu:** install `hyperlane-linux-x64.deb` with `sudo apt install ./hyperlane-linux-x64.deb`.
+- **Portable AppImage:** download `hyperlane-linux-x64.AppImage`, make it executable (`chmod +x hyperlane-linux-x64.AppImage`), and run it.
+
 ## Sending files
 
 1. Open Hyperlane on both devices, on the same network.
-2. On the sending device, open **On-ramp** and load files with **Select files**, **Folder**, or **Gallery** on Android. On Windows you can also drag files and folders onto the window; on Android, use **Share > Hyperlane** from any app.
+2. On the sending device, open **On-ramp** and load files with **Select files**, **Folder**, or **Gallery** on Android. On desktop you can also drag files and folders onto the window; on Windows, right-click files or folders in Explorer and choose **Send with Hyperlane**; on Android, use **Share > Hyperlane** from any app.
 3. Tap the receiving device under **Nearby**.
 4. The other device asks whether to accept. Once it does, **In transit** shows the speed, the parallel lanes and every file.
 
-Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On Windows you can pick another folder in **Settings**. Past transfers are listed in **Logbook**.
+Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On desktop you can pick another folder in **Settings**. Past transfers are listed in **Logbook**.
 
 ### When devices do not see each other
 Guest Wi-Fi, "AP isolation" and some routers block the way devices find each other. Use **On-ramp > Connect by IP** and type the address shown under **Exit > Direct address** on the other device. On Android, **Scan its code** reads the QR code shown there instead.
@@ -66,7 +75,7 @@ Transfers keep going with the screen off, with progress in a notification. If fi
 
 ## Updates
 
-Hyperlane checks this repository for new versions at launch (switchable in **Settings > Updates**), then downloads the new version and checks it against the checksum GitHub publishes before installing. On Android the system asks you to confirm the install. On Windows the app closes, the installer runs, and Hyperlane opens again.
+Hyperlane checks this repository for new versions at launch (switchable in **Settings > Updates**), then downloads the new version and checks it against the checksum GitHub publishes before installing. On Android the system asks you to confirm the install. On Windows, macOS and Linux (AppImage or `.deb`), the app closes, applies the update, and opens Hyperlane again.
 
 ## Privacy
 
@@ -100,6 +109,8 @@ flutter test
 dart run tool/bench.dart 1024                 # engine throughput over loopback
 flutter build apk --release --split-per-abi   # Android
 flutter build windows --release               # Windows (run on Windows)
+flutter build linux --release                 # Linux (run on Linux)
+flutter build macos --release                 # macOS (run on macOS)
 flutter test tool/screenshots_test.dart       # redraw docs/screenshots
 ```
 
