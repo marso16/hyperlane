@@ -28,10 +28,18 @@ fi
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DESKTOP="$ROOT/linux/packaging/hyperlane.desktop"
 ICON="$ROOT/assets/brand/hyperlane-logo-512.png"
+METAINFO_IN="$ROOT/linux/packaging/dev.hyperlane.hyperlane.metainfo.xml"
 
 mkdir -p "$OUT"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
+
+# --- AppStream metadata, stamped with this release ----------------------------
+METAINFO="$STAGE/dev.hyperlane.hyperlane.metainfo.xml"
+sed -e "s/@VERSION@/${VERSION}/g" -e "s/@DATE@/$(date -u +%Y-%m-%d)/g" "$METAINFO_IN" > "$METAINFO"
+if command -v appstreamcli >/dev/null; then
+  appstreamcli validate --no-net --explain "$METAINFO"
+fi
 
 # --- .deb package -----------------------------------------------------------
 DEB="$STAGE/deb"
@@ -40,6 +48,7 @@ mkdir -p \
   "$DEB/opt/hyperlane" \
   "$DEB/usr/bin" \
   "$DEB/usr/share/applications" \
+  "$DEB/usr/share/metainfo" \
   "$DEB/usr/share/icons/hicolor/512x512/apps"
 
 cp -a "$BUNDLE/." "$DEB/opt/hyperlane/"
@@ -47,6 +56,7 @@ chmod 755 "$DEB/opt/hyperlane/hyperlane"
 ln -s /opt/hyperlane/hyperlane "$DEB/usr/bin/hyperlane"
 cp "$DESKTOP" "$DEB/usr/share/applications/dev.hyperlane.hyperlane.desktop"
 cp "$ICON" "$DEB/usr/share/icons/hicolor/512x512/apps/hyperlane.png"
+cp "$METAINFO" "$DEB/usr/share/metainfo/dev.hyperlane.hyperlane.metainfo.xml"
 
 # Debian package versions must start with a digit and use ~ before pre-release tags.
 DEB_VERSION="${VERSION/-/\~}"
@@ -69,7 +79,8 @@ find "$DEB" -type d -exec chmod 755 {} +
 chmod 755 "$DEB/opt/hyperlane/hyperlane"
 chmod 644 "$DEB/DEBIAN/control" \
   "$DEB/usr/share/applications/dev.hyperlane.hyperlane.desktop" \
-  "$DEB/usr/share/icons/hicolor/512x512/apps/hyperlane.png"
+  "$DEB/usr/share/icons/hicolor/512x512/apps/hyperlane.png" \
+  "$DEB/usr/share/metainfo/dev.hyperlane.hyperlane.metainfo.xml"
 
 dpkg-deb --build --root-owner-group "$DEB" "$OUT/hyperlane-linux-x64.deb"
 
@@ -80,10 +91,12 @@ fi
 
 if [[ -n "$APPIMAGETOOL" ]]; then
   APPDIR="$STAGE/Hyperlane.AppDir"
-  mkdir -p "$APPDIR/usr/bin"
+  mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/applications"
   cp -a "$BUNDLE/." "$APPDIR/usr/bin/"
   chmod 755 "$APPDIR/usr/bin/hyperlane"
   cp "$DESKTOP" "$APPDIR/dev.hyperlane.hyperlane.desktop"
+  cp "$DESKTOP" "$APPDIR/usr/share/applications/dev.hyperlane.hyperlane.desktop"
+  cp "$METAINFO" "$APPDIR/usr/share/metainfo/dev.hyperlane.hyperlane.appdata.xml"
   cp "$ICON" "$APPDIR/hyperlane.png"
   cp "$ICON" "$APPDIR/.DirIcon"
 
