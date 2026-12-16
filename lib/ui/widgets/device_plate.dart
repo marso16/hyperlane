@@ -11,7 +11,16 @@ import 'sign_plate.dart';
 /// name in condensed caps, and its address underneath. A paired device
 /// carries a PAIRED tag; an unpaired one gets a PAIR plate beside it.
 class DevicePlate extends StatelessWidget {
-  const DevicePlate({super.key, required this.device, required this.onTap, this.paired = false, this.onPair});
+  const DevicePlate({
+    super.key,
+    required this.device,
+    required this.onTap,
+    this.paired = false,
+    this.onPair,
+    this.selected = false,
+    this.onSelect,
+    this.selectionMode = false,
+  });
 
   final DiscoveredDevice device;
   final VoidCallback onTap;
@@ -20,13 +29,22 @@ class DevicePlate extends StatelessWidget {
   /// Starts pairing; null hides the PAIR plate.
   final VoidCallback? onPair;
 
+  /// Whether this device is selected for multi-send.
+  final bool selected;
+
+  /// Called when the selection checkbox is toggled.
+  final VoidCallback? onSelect;
+
+  /// When true, show a selection checkbox instead of the arrow.
+  final bool selectionMode;
+
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
     final plate = SignPlate(
       style: PlateStyle.panel,
       chamfer: 10,
-      onPressed: onTap,
+      onPressed: selectionMode ? onSelect : onTap,
       semanticLabel: device.outdated
           ? '${device.info.name}, runs an older Hyperlane'
           : 'Send to ${device.info.name}${paired ? ', paired' : ''}',
@@ -65,7 +83,10 @@ class DevicePlate extends StatelessWidget {
             const CodeTag('IP', size: 26),
             const SizedBox(width: 12),
           ],
-          GlyphIcon(Glyph.arrow, size: 22, color: device.outdated ? p.line : p.accent),
+          if (selectionMode)
+            _SelectionBox(checked: selected)
+          else
+            GlyphIcon(Glyph.arrow, size: 22, color: device.outdated ? p.line : p.accent),
         ],
       ),
     );
@@ -86,6 +107,29 @@ class DevicePlate extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SelectionBox extends StatelessWidget {
+  const _SelectionBox({required this.checked});
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    return Container(
+      width: 26,
+      height: 26,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: checked ? p.accent : p.line, width: 2),
+        borderRadius: const BorderRadius.all(Radius.circular(2)),
+        color: checked ? p.accent.withValues(alpha: 0.15) : Colors.transparent,
+      ),
+      child: checked
+          ? GlyphIcon(Glyph.check, size: 16, color: p.accent)
+          : null,
     );
   }
 }

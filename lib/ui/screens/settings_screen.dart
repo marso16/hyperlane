@@ -126,18 +126,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             )
           else ...[
             for (final e in _s.paired.entries)
-              _Row(
-                label: e.value.name,
-                hint: e.value.autoAccept ? 'Sends without asking' : 'Asks before sending',
-                value: '',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    PlateToggle(value: e.value.autoAccept, onChanged: (v) => _s.setAutoAccept(e.key, v)),
-                    const SizedBox(width: 10),
-                    _SmallAction(label: 'UNPAIR', onTap: () => _s.unpair(e.key)),
-                  ],
-                ),
+              _PairedDeviceRow(
+                deviceId: e.key,
+                device: e.value,
+                onAutoAcceptChanged: (v) => _s.setAutoAccept(e.key, v),
+                onRuleChanged: (r) => _s.setAcceptRule(e.key, r),
+                onFolderChanged: (f) => _s.setReceiveFolder(e.key, f),
+                onUnpair: () => _s.unpair(e.key),
               ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -556,6 +551,273 @@ class _DonationPanelState extends State<_DonationPanel> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Row for a paired device with accept rule and folder controls.
+class _PairedDeviceRow extends StatefulWidget {
+  const _PairedDeviceRow({
+    required this.deviceId,
+    required this.device,
+    required this.onAutoAcceptChanged,
+    required this.onRuleChanged,
+    required this.onFolderChanged,
+    required this.onUnpair,
+  });
+
+  final String deviceId;
+  final PairedDevice device;
+  final ValueChanged<bool> onAutoAcceptChanged;
+  final ValueChanged<AcceptRule> onRuleChanged;
+  final ValueChanged<String?> onFolderChanged;
+  final VoidCallback onUnpair;
+
+  @override
+  State<_PairedDeviceRow> createState() => _PairedDeviceRowState();
+}
+
+class _PairedDeviceRowState extends State<_PairedDeviceRow> {
+  late AcceptRule _rule;
+  String? _folder;
+  bool _editingFolder = false;
+  late final _folderCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _rule = widget.device.acceptRule;
+    _folder = widget.device.receiveFolder;
+    _folderCtrl.text = _folder ?? '';
+  }
+
+  @override
+  void dispose() {
+    _folderCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      color: p.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 400;
+              return narrow
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 15)),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _ruleLabel(_rule),
+                                    style: TextStyle(color: p.muted, fontSize: 12.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _RuleSegmented(value: _rule, onChanged: (v) {
+                          setState(() => _rule = v);
+                          widget.onRuleChanged(v);
+                        }),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            PlateToggle(value: widget.device.autoAccept, onChanged: widget.onAutoAcceptChanged),
+                            const SizedBox(width: 10),
+                            _SmallAction(label: 'UNPAIR', onTap: widget.onUnpair),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 15)),
+                              const SizedBox(height: 2),
+                              Text(
+                                _ruleLabel(_rule),
+                                style: TextStyle(color: p.muted, fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _RuleSegmented(value: _rule, onChanged: (v) {
+                          setState(() => _rule = v);
+                          widget.onRuleChanged(v);
+                        }),
+                        const SizedBox(width: 10),
+                        PlateToggle(value: widget.device.autoAccept, onChanged: widget.onAutoAcceptChanged),
+                        const SizedBox(width: 10),
+                        _SmallAction(label: 'UNPAIR', onTap: widget.onUnpair),
+                      ],
+                    );
+            },
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              SizedBox(
+                width: 80,
+                child: Text('FOLDER', style: HlText.marker.copyWith(color: p.muted, fontSize: 12)),
+              ),
+              Expanded(
+                child: _editingFolder
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _folderCtrl,
+                              style: TextStyle(color: p.text, fontSize: 13),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Default (Downloads/Hyperlane)',
+                                hintStyle: TextStyle(color: p.muted, fontSize: 13),
+                                border: OutlineInputBorder(
+                                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+                                  borderSide: BorderSide(color: p.line, width: 1.5),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              ),
+                              onSubmitted: (_) => _saveFolder(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _SmallAction(label: 'SAVE', onTap: _saveFolder),
+                          const SizedBox(width: 4),
+                          _SmallAction(label: 'CANCEL', onTap: _cancelFolder),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _folder ?? 'Default (Downloads/Hyperlane)',
+                              style: HlText.mono.copyWith(color: _folder != null ? p.text : p.muted, fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          _SmallAction(label: _folder != null ? 'CLEAR' : 'SET', onTap: _editFolder),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _editFolder() {
+    setState(() {
+      _editingFolder = true;
+      _folderCtrl.text = _folder ?? '';
+    });
+  }
+
+  void _cancelFolder() {
+    setState(() {
+      _editingFolder = false;
+      _folderCtrl.text = _folder ?? '';
+    });
+  }
+
+  void _saveFolder() {
+    final v = _folderCtrl.text.trim();
+    setState(() {
+      _folder = v.isEmpty ? null : v;
+      _editingFolder = false;
+    });
+    widget.onFolderChanged(_folder);
+  }
+
+  static String _ruleLabel(AcceptRule rule) {
+    switch (rule) {
+      case AcceptRule.always:
+        return 'Always accept';
+      case AcceptRule.mediaOnly:
+        return 'Only photos & videos';
+      case AcceptRule.ask:
+        return 'Always ask';
+    }
+  }
+}
+
+/// Three-way segmented control for accept rules.
+class _RuleSegmented extends StatelessWidget {
+  const _RuleSegmented({required this.value, required this.onChanged});
+  final AcceptRule value;
+  final ValueChanged<AcceptRule> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HlPalette.of(context);
+    const options = [
+      (AcceptRule.always, 'ALWAYS'),
+      (AcceptRule.mediaOnly, 'MEDIA'),
+      (AcceptRule.ask, 'ASK'),
+    ];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < options.length; i++) ...[
+          Flexible(
+            fit: FlexFit.loose,
+            child: Semantics(
+              button: true,
+              selected: options[i].$1 == value,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => onChanged(options[i].$1),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    margin: EdgeInsets.only(right: i < options.length - 1 ? 2 : 0),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: options[i].$1 == value ? p.raised : p.surface,
+                      border: Border(
+                        bottom: BorderSide(
+                          color: options[i].$1 == value ? p.accent : Colors.transparent,
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      options[i].$2,
+                      style: HlText.marker.copyWith(
+                        fontSize: 11,
+                        color: options[i].$1 == value ? p.text : p.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

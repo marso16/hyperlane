@@ -13,6 +13,7 @@ import '../engine/transfer_engine.dart';
 import 'disk_space.dart';
 import 'lan_service.dart';
 import 'logbook.dart';
+import 'notifications.dart';
 import 'settings_store.dart';
 import 'storage.dart';
 
@@ -46,6 +47,7 @@ class Transfer extends ChangeNotifier {
     this.saveDir,
     this.note,
     this.sourcePaths = const [],
+    this.isText = const [],
     this.host,
     this.port,
   }) : totalBytes = files.fold(0, (s, f) => s + f.size);
@@ -65,6 +67,9 @@ class Transfer extends ChangeNotifier {
 
   /// The local files being sent (send only).
   final List<String> sourcePaths;
+
+  /// Which files are text (clipboard/note) items (send only).
+  final List<bool> isText;
 
   /// Where the receiver was last seen (send only).
   String? host;
@@ -320,6 +325,12 @@ class TransferHub extends ChangeNotifier {
     return added;
   }
 
+  /// Adds a text item (clipboard or note) to the ramp.
+  Future<int> addText(String text, String name) async {
+    final item = await SendItem.fromText(text, name);
+    return addItems([item]);
+  }
+
   /// Local paths something still needs: the ramp, running sends and sends
   /// that can still resume.
   Set<String> get pathsInUse => {
@@ -398,6 +409,94 @@ class TransferHub extends ChangeNotifier {
       files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
       streams: settings.streams,
       sourcePaths: [for (final i in items) i.path],
+      isText: [for (final i in items) i.isText],
+      host: device.address.address,
+      port: device.port,
+    );
+    _remember(t);
+    lan.engine.command(StartSend(
+      id: t.id,
+      host: device.address.address,
+      port: device.port,
+      items: items,
+      me: lan.identity.peer,
+      streams: settings.streams,
+      expectId: device.info.id.isEmpty ? null : device.info.id,
+      peerName: device.info.name,
+    ));
+    return t;
+  }
+
+  /// Sends everything on the ramp to multiple [devices], returning one
+  /// transfer per device.
+  List<Transfer> sendToMultiple(List<DiscoveredDevice> devices) {
+    if (_ramp.isEmpty) throw StateError('Nothing to send');
+    final items = List<SendItem>.of(_ramp);
+    final transfers = <Transfer>[];
+    for (final device in devices) {
+      if (device.outdated) continue;
+      final t = Transfer(
+        id: newId(),
+        direction: TripDirection.sent,
+        peer: device.info,
+        files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
+        streams: settings.streams,
+        sourcePaths: [for (final i in items) i.path],
+        isText: [for (final i in items) i.isText],
+        host: device.address.address,
+        port: device.port,
+      );
+      _remember(t);
+      lan.engine.command(StartSend(
+        id: t.id,
+        host: device.address.address,
+        port: device.port,
+        items: items,
+        me: lan.identity.peer,
+        streams: settings.streams,
+        expectId: device.info.id.isEmpty ? null : device.info.id,
+        peerName: device.info.name,
+      ));
+      transfers.add(t);
+    }
+    return transfers;
+  }
+
+  /// Resends a past trip by loading its files onto the ramp and sending to
+  /// [device]. Returns the new transfer, or null if files are missing or
+  /// the device is unavailable.
+  Future<Transfer?> resendTrip(Trip trip, DiscoveredDevice device) async {
+    if (device.outdated) throw StateError('${device.info.name} runs an older Hyperlane');
+    if (trip.sourcePaths.isEmpty) throw StateError('No source paths stored for this trip');
+    if (trip.peerId != null && device.info.id != trip.peerId) {
+      throw StateError('This device is not the one from the original trip');
+    }
+    final items = <SendItem>[];
+    for (var i = 0; i < trip.sourcePaths.length; i++) {
+      final path = trip.sourcePaths[i];
+      try {
+        final stat = await File(path).stat();
+        if (stat.type != FileSystemEntityType.file) continue;
+        final isText = trip.files > 0 && i < trip.sourcePaths.length && false; // placeholder
+        items.add(SendItem(
+          path: path,
+          relativePath: p.basename(path),
+          size: stat.size,
+          isText: isText,
+        ));
+      } on FileSystemException {
+        // File gone or unreadable.
+      }
+    }
+    if (items.isEmpty) return null;
+    final t = Transfer(
+      id: newId(),
+      direction: TripDirection.sent,
+      peer: device.info,
+      files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
+      streams: settings.streams,
+      sourcePaths: [for (final i in items) i.path],
+      isText: [for (final i in items) i.isText],
       host: device.address.address,
       port: device.port,
     );
@@ -457,7 +556,13 @@ class TransferHub extends ChangeNotifier {
     try {
       final target = await _prepareTarget(offer);
       if (_autoPending.remove(offer.id) == null) return; // withdrawn
-      _autoAccepted.add(_begin(offer, target));
+      final t = _begin(offer, target);
+      _autoAccepted.add(t);
+      NotificationService.instance.incomingTransfer(
+        peerName: offer.from.name,
+        fileCount: offer.files.length,
+        totalBytes: offer.totalBytes,
+      );
     } catch (_) {
       if (_autoPending.remove(offer.id) == null) return;
       _offers.add(offer);
@@ -580,8 +685,21 @@ class TransferHub extends ChangeNotifier {
         if (settings.isTrusted(e.from.id)) {
           _autoAccept(offer);
         } else {
-          _offers.add(offer);
-          notifyListeners();
+          final paired = settings.paired[e.from.id];
+          if (paired != null && paired.acceptRule == AcceptRule.always) {
+            _autoAccept(offer);
+          } else if (paired != null && paired.acceptRule == AcceptRule.mediaOnly) {
+            final allMedia = offer.files.every((f) => _isMediaFile(f.path));
+            if (allMedia) {
+              _autoAccept(offer);
+            } else {
+              _offers.add(offer);
+              notifyListeners();
+            }
+          } else {
+            _offers.add(offer);
+            notifyListeners();
+          }
         }
       case OfferWithdrawn(:final id):
         _autoPending.remove(id);
@@ -638,6 +756,12 @@ class TransferHub extends ChangeNotifier {
           ..partialFiles = const {};
         t.finishedFiles.addAll(Iterable.generate(t.files.length));
         _log(t, TripOutcome.done);
+        NotificationService.instance.transferFinished(
+          peerName: t.peer.name,
+          sending: t.sending,
+          movedBytes: t.bytes,
+          elapsed: t.elapsed,
+        );
       case TransferStopped():
         final t = byId(e.id);
         if (t == null) return;
@@ -683,6 +807,11 @@ class TransferHub extends ChangeNotifier {
     notifyListeners();
   }
 
+  static bool _isMediaFile(String path) {
+    final ext = path.toLowerCase().split('.').last;
+    return {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'mp4', 'mov', 'mkv', 'webm', 'avi'}.contains(ext);
+  }
+
   void _log(Transfer t, TripOutcome outcome) {
     t._update();
     notifyListeners();
@@ -698,6 +827,8 @@ class TransferHub extends ChangeNotifier {
       when: DateTime.now(),
       firstFile: t.files.isEmpty ? null : t.files.first.path,
       folder: t.saveDir,
+      sourcePaths: t.sending ? t.sourcePaths : const [],
+      peerId: t.peer.id.isNotEmpty ? t.peer.id : null,
     ));
   }
 

@@ -23,17 +23,36 @@ class SendItem {
     required this.path,
     required this.relativePath,
     required this.size,
+    this.isText = false,
   });
 
   final String path;
   final String relativePath;
   final int size;
 
+  /// When true, the content is plain text (clipboard or note) and the
+  /// receiver should offer to put it in the clipboard instead of saving it.
+  final bool isText;
+
   static Future<SendItem> fromFile(String path, {String? relativePath}) async {
     return SendItem(
       path: path,
       relativePath: relativePath ?? p.basename(path),
       size: await File(path).length(),
+    );
+  }
+
+  /// Creates a text item from a string. The text is written to a temporary
+  /// file that the engine reads; the file is deleted after the transfer.
+  static Future<SendItem> fromText(String text, String name) async {
+    final dir = Directory.systemTemp.createTempSync('hyperlane-text-');
+    final file = File(p.join(dir.path, name));
+    await file.writeAsString(text);
+    return SendItem(
+      path: file.path,
+      relativePath: name,
+      size: text.length,
+      isText: true,
     );
   }
 }

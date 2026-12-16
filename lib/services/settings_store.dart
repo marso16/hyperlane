@@ -9,7 +9,13 @@ import '../core/protocol.dart';
 /// A device paired with this one by comparing codes. Its id is tied to its
 /// key, so nothing else can use it.
 class PairedDevice {
-  const PairedDevice({required this.name, required this.os, this.autoAccept = false});
+  const PairedDevice({
+    required this.name,
+    required this.os,
+    this.autoAccept = false,
+    this.acceptRule = AcceptRule.ask,
+    this.receiveFolder,
+  });
 
   /// Its name when last seen.
   final String name;
@@ -18,13 +24,34 @@ class PairedDevice {
   /// Its files arrive without asking.
   final bool autoAccept;
 
-  PairedDevice copyWith({String? name, String? os, bool? autoAccept}) => PairedDevice(
+  /// What to do when this device sends files.
+  final AcceptRule acceptRule;
+
+  /// Override the default save folder for this device.
+  final String? receiveFolder;
+
+  PairedDevice copyWith({
+    String? name,
+    String? os,
+    bool? autoAccept,
+    AcceptRule? acceptRule,
+    String? receiveFolder,
+    bool clearReceiveFolder = false,
+  }) => PairedDevice(
         name: name ?? this.name,
         os: os ?? this.os,
         autoAccept: autoAccept ?? this.autoAccept,
+        acceptRule: acceptRule ?? this.acceptRule,
+        receiveFolder: clearReceiveFolder ? null : (receiveFolder ?? this.receiveFolder),
       );
 
-  Map<String, Object> toJson() => {'name': name, 'os': os, 'auto': autoAccept};
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'os': os,
+        'auto': autoAccept,
+        'rule': acceptRule.name,
+        if (receiveFolder != null) 'dir': receiveFolder,
+      };
 
   static PairedDevice? fromJson(Object? v) {
     if (v is! Map || v['name'] is! String) return null;
@@ -32,8 +59,29 @@ class PairedDevice {
       name: v['name'] as String,
       os: v['os'] is String ? v['os'] as String : 'DEV',
       autoAccept: v['auto'] == true,
+      acceptRule: _ruleFromJson(v['rule']),
+      receiveFolder: v['dir'] as String?,
     );
   }
+
+  static AcceptRule _ruleFromJson(Object? v) {
+    if (v is String) {
+      return AcceptRule.values.byName(v);
+    }
+    return AcceptRule.ask;
+  }
+}
+
+/// What to do when a paired device sends files.
+enum AcceptRule {
+  /// Always accept without asking.
+  always,
+
+  /// Accept only images and videos.
+  mediaOnly,
+
+  /// Always ask.
+  ask,
 }
 
 /// User settings, saved on the device.
@@ -149,6 +197,22 @@ class SettingsStore extends ChangeNotifier {
     final d = paired[deviceId];
     if (d == null || d.autoAccept == value) return;
     paired = {...paired, deviceId: d.copyWith(autoAccept: value)};
+    _savePaired();
+  }
+
+  /// Sets the accept rule for a paired device.
+  void setAcceptRule(String deviceId, AcceptRule rule) {
+    final d = paired[deviceId];
+    if (d == null || d.acceptRule == rule) return;
+    paired = {...paired, deviceId: d.copyWith(acceptRule: rule)};
+    _savePaired();
+  }
+
+  /// Sets a custom receive folder for a paired device.
+  void setReceiveFolder(String deviceId, String? folder) {
+    final d = paired[deviceId];
+    if (d == null) return;
+    paired = {...paired, deviceId: d.copyWith(receiveFolder: folder, clearReceiveFolder: folder == null)};
     _savePaired();
   }
 
