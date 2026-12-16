@@ -206,7 +206,7 @@ jobs:
             dist/hyperlane-linux-x64.AppImage
           if-no-files-found: error
 
-  # I MANUALLY STOPPED THIS FOR NOW
+  # !!!!!!!!!!!!!!!!!!!! I MANUALLY STOPPED THIS FOR NOW !!!!!!!!!!!!!!!!!!!!
   # macos:
   #   name: macOS universal
   #   needs: test
