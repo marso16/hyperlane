@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
+import dev.hyperlane.hyperlane.HotspotService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var storageReply: MethodChannel.Result? = null
     private var folderReply: MethodChannel.Result? = null
     private var androidChannel: MethodChannel? = null
+    private var hotspotService: HotspotService? = null
     private val files by lazy { SharedFiles(applicationContext) }
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -198,6 +200,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        hotspotService = HotspotService(context)
+        hotspotService?.attachTo(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/platform")
             .setMethodCallHandler { call, result ->
@@ -397,6 +402,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         multicastLock?.release()
         multicastLock = null
+        hotspotService?.detach()
+        hotspotService = null
         // The transfers live in this activity's Flutter engine, which goes
         // away now: drop the service and its locks with it.
         if (isFinishing) TransferService.stop(this)

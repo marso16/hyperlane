@@ -6,6 +6,7 @@ import '../../services/transfer_hub.dart';
 import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import '../../services/hotspot_service.dart';
 import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
@@ -14,15 +15,23 @@ import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import '../widgets/transit_widgets.dart';
+import 'hotspot_screen.dart';
+import 'hotspot_scan_screen.dart';
 import 'transit_screen.dart';
 
 /// Exit: where incoming transfers leave the lane. Shows how other devices
 /// can find this one.
 class ExitScreen extends StatelessWidget {
-  const ExitScreen({super.key, required this.lan, required this.hub});
+  const ExitScreen({
+    super.key,
+    required this.lan,
+    required this.hub,
+    this.hotspot,
+  });
 
   final LanService lan;
   final TransferHub hub;
+  final HotspotService? hotspot;
 
   Future<void> _answer(BuildContext context, PendingOffer offer) async {
     final t = await showOfferDialog(context, hub, offer);
@@ -119,6 +128,34 @@ class ExitScreen extends StatelessWidget {
                 ),
               ),
             ],
+            const SizedBox(height: 28),
+            const SectionMarker('Off the grid'),
+            const SizedBox(height: 12),
+            SignPlate(
+              style: PlateStyle.outline,
+              onPressed: hotspot == null
+                  ? null
+                  : () => openHotspotScreen(context, hotspot: hotspot!, lan: lan),
+              child: const Row(
+                children: [
+                  Expanded(child: Text('CREATE LOCAL HOTSPOT')),
+                  GlyphIcon(Glyph.plus, size: 20),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            SignPlate(
+              style: PlateStyle.outline,
+              onPressed: hotspot == null
+                  ? null
+                  : () => openHotspotScanScreen(context, hotspot: hotspot!, lan: lan),
+              child: const Row(
+                children: [
+                  Expanded(child: Text('SCAN HOTSPOT CODE')),
+                  GlyphIcon(Glyph.arrow, size: 20),
+                ],
+              ),
+            ),
             const SizedBox(height: 28),
             const SectionMarker('Incoming'),
             const SizedBox(height: 12),

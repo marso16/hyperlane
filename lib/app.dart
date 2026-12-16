@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/android_glue.dart';
+import 'services/hotspot_service.dart';
 import 'services/lan_service.dart';
 import 'services/logbook.dart';
 import 'services/settings_store.dart';
@@ -35,6 +36,7 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
       TransferHub(lan: LanService(), settings: SettingsStore(), logbook: Logbook());
 
   late final AndroidGlue _android = AndroidGlue(_hub, enabled: _owned ? null : false);
+  late final HotspotService _hotspot = HotspotService();
 
   bool get _owned => widget.hub == null;
 
@@ -81,6 +83,7 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
           hub: _hub,
           updates: _updates,
           android: _android,
+          hotspot: _hotspot,
           initialPaths: widget.initialPaths,
         ),
       ),

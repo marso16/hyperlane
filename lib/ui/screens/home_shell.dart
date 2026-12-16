@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/android_glue.dart';
+import '../../services/hotspot_service.dart';
 import '../../services/launch_paths.dart';
 import '../../services/notifications.dart';
 import '../../services/transfer_hub.dart';
@@ -34,6 +35,7 @@ class HomeShell extends StatefulWidget {
     required this.hub,
     required this.updates,
     this.android,
+    this.hotspot,
     this.initialPaths = const [],
   });
 
@@ -42,6 +44,9 @@ class HomeShell extends StatefulWidget {
 
   /// "Share to Hyperlane" arrives through it on Android.
   final AndroidGlue? android;
+
+  /// Local-only hotspot control (Android only).
+  final HotspotService? hotspot;
 
   /// File or folder paths passed when the app was started.
   final List<String> initialPaths;
@@ -195,7 +200,7 @@ class _HomeShellState extends State<HomeShell> {
     final hub = widget.hub;
     return switch (_index) {
       0 => OnRampScreen(lan: hub.lan, hub: hub),
-      1 => ExitScreen(lan: hub.lan, hub: hub),
+      1 => ExitScreen(lan: hub.lan, hub: hub, hotspot: widget.hotspot),
       2 => LogbookScreen(logbook: hub.logbook, hub: hub, lan: hub.lan),
       _ => SettingsScreen(lan: hub.lan, settings: hub.settings, updates: widget.updates),
     };
