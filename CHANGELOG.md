@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0: pass (in progress, not released yet)
+## 2.0.0: pass
 
 - **A new look for every screen.** Hyperlane is redesigned around one gesture: what you want to send is "in your hand", and you pass it to a device around you. Plain type on paper-white or ink-black, one ultramarine blue, and the speed shown large enough to read from across the room.
 - **Pass and Catch:** the send and receive screens are now called Pass and Catch, and the Logbook is now the Log. Around you lists nearby devices as large rows. Tap one to pass it what is in your hand, or drag your hand onto it, with a mouse or a finger.
@@ -10,6 +10,7 @@
 - **In transit:** the speed fills the screen, each parallel lane is drawn as a moving line, and on phones the screen fills with blue as the transfer progresses.
 - **Light and dark themes,** both built from the same few colours. Every animation stops when the device asks for reduced motion.
 - **Works with every device on Hyperlane 1.1 or later:** the transfer protocol does not change.
+- **macOS:** no `.dmg` for this release. Macs stay on 1.3.0 for now.
 
 ## 1.4.0: off the grid
 
