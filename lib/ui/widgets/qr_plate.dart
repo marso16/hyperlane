@@ -3,7 +3,7 @@ import 'package:qr/qr.dart';
 
 import '../theme/palette.dart';
 
-/// A QR code on a light sign plate, drawn with square modules.
+/// A QR code on a light square, drawn with square modules.
 ///
 /// Always dark on light, in both themes: many scanners cannot read an
 /// inverted code.
@@ -36,7 +36,7 @@ class QrPlate extends StatelessWidget {
         padding: const EdgeInsets.all(5),
         decoration: const BoxDecoration(
           color: HlPalette.signWhite,
-          borderRadius: BorderRadius.all(Radius.circular(4)),
+          
         ),
         child: CustomPaint(painter: _QrPainter(image)),
       ),

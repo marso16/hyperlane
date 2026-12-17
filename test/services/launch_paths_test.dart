@@ -90,14 +90,14 @@ void main() {
       expect(res.added, 2);
       expect(hub.ramp.map((e) => e.relativePath), ['a.txt', 'docs/b.txt']);
       expect(describeLoadedItems(res.offered, res.added),
-          'Loaded 2 of 4. The rest were already loaded or could not be read.');
+          'Added 2 of 4. The rest were already in your hand or could not be read.');
     });
 
     test('describeLoadedItems matches single, multi, and empty results', () {
       expect(describeLoadedItems(1, 0),
-          'Nothing new to load: already on the ramp, empty, or not readable.');
-      expect(describeLoadedItems(1, 1), 'Loaded. Pick a device to send it.');
-      expect(describeLoadedItems(3, 3), 'Loaded 3 items. Pick a device to send them.');
+          'Nothing new: already in your hand, empty, or not readable.');
+      expect(describeLoadedItems(1, 1), 'In your hand. Pick a device to pass it.');
+      expect(describeLoadedItems(3, 3), '3 items in your hand. Pick a device to pass them.');
     });
   });
 }

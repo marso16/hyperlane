@@ -5,20 +5,20 @@ import '../theme/theme.dart';
 
 /// How a [SignPlate] is painted.
 enum PlateStyle {
-  /// Filled lane amber: the one primary action on a screen.
+  /// Solid ultramarine: the one primary action on a screen.
   primary,
 
-  /// Outlined in lane-marking grey: secondary actions.
+  /// A one-pixel ink outline: secondary actions.
   outline,
 
-  /// Filled surface panel: informational plates such as "Visible as".
+  /// A flat surface panel: informational blocks and list rows.
   panel,
 }
 
-/// A road-sign plate with two cut (chamfered) corners.
+/// Hyperlane's button and block: a plain rectangle with square corners.
 ///
-/// This replaces stock buttons and cards. The chamfer sits on the top-right
-/// and bottom-left corners so the plate reads as "moving forward".
+/// It replaces stock buttons and cards. [chamfer] is kept for older callers
+/// and no longer changes the shape.
 class SignPlate extends StatefulWidget {
   const SignPlate({
     super.key,
@@ -55,27 +55,26 @@ class _SignPlateState extends State<SignPlate> {
       PlateStyle.outline => (
           _hover ? p.raised : Colors.transparent,
           p.text,
-          _hover ? p.accent : p.line,
+          enabled ? p.rule : p.line,
         ),
       PlateStyle.panel => (_hover && enabled ? p.raised : p.surface, p.text, null),
     };
 
-    final shape = BeveledRectangleBorder(
-      side: edge == null ? BorderSide.none : BorderSide(color: edge, width: 1.5),
-      borderRadius: BorderRadius.only(
-        topRight: Radius.circular(widget.chamfer),
-        bottomLeft: Radius.circular(widget.chamfer),
-      ),
+    final shape = RoundedRectangleBorder(
+      side: edge == null ? BorderSide.none : BorderSide(color: edge),
     );
+    final hoverFill = widget.style == PlateStyle.primary && _hover && enabled
+        ? Color.alphaBlend(p.text.withValues(alpha: 0.12), fill)
+        : fill;
 
     Widget plate = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       curve: Curves.easeOut,
-      transform: Matrix4.translationValues(0, _down ? 1.5 : 0, 0),
+      transform: Matrix4.translationValues(0, _down ? 1 : 0, 0),
       decoration: ShapeDecoration(
         color: enabled || widget.style != PlateStyle.primary
-            ? fill
-            : p.line,
+            ? hoverFill
+            : p.raised,
         shape: shape,
       ),
       padding: widget.padding,

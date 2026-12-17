@@ -7,20 +7,20 @@ import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../../services/hotspot_service.dart';
+import '../widgets/device_plate.dart' show osName;
 import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/markers.dart';
 import '../widgets/offer_dialog.dart';
 import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
-import '../widgets/sign_plate.dart';
 import '../widgets/transit_widgets.dart';
 import 'hotspot_screen.dart';
 import 'hotspot_scan_screen.dart';
 import 'transit_screen.dart';
 
-/// Exit: where incoming transfers leave the lane. Shows how other devices
-/// can find this one.
+/// Catch: files passed to you arrive here. Waiting offers come first, then
+/// how other devices find this one: its name, its address and a code.
 class ExitScreen extends StatelessWidget {
   const ExitScreen({
     super.key,
@@ -44,122 +44,107 @@ class ExitScreen extends StatelessWidget {
       listenable: Listenable.merge([lan, hub]),
       builder: (context, _) {
         final p = HlPalette.of(context);
+        final wide = MediaQuery.sizeOf(context).width >= 720;
         final id = lan.identity;
         final (statusColor, statusText) = switch (lan.status) {
-          LanStatus.online => (p.success, 'VISIBLE ON THIS NETWORK'),
-          LanStatus.starting => (p.accent, 'STARTING'),
-          LanStatus.failed => (p.error, 'NOT VISIBLE'),
+          LanStatus.online => (p.success, 'Visible on this network'),
+          LanStatus.starting => (p.accent, 'Starting'),
+          LanStatus.failed => (p.error, 'Not visible'),
         };
+        final hasCode = lan.addresses.isNotEmpty;
+        final addresses = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lan.addresses.isEmpty)
+              const RuleRow(label: 'Address', child: Text('No network'))
+            else
+              for (final a in lan.addresses)
+                RuleRow(label: 'Address', child: SelectableText(a.address, style: HlText.mono.copyWith(color: p.text, fontSize: 15))),
+            RuleRow(label: 'Port', child: Text('${lan.port}', style: HlText.mono.copyWith(color: p.text, fontSize: 15))),
+            const SizedBox(height: 12),
+            Text(
+              hasCode
+                  ? 'If this device does not appear on the other one, scan this code with '
+                      'Hyperlane on a phone, or type the address under "Type a code or address".'
+                  : 'If this device does not appear on the other one, type this address '
+                      'under "Type a code or address" there.',
+              style: TextStyle(color: p.muted, fontSize: 13, height: 1.45),
+            ),
+          ],
+        );
+        final qr = hasCode
+            ? QrPlate(
+                size: wide ? 196 : 172,
+                data: ConnectCode(
+                  addresses: [for (final a in lan.addresses) a.address],
+                  port: lan.port,
+                ).encode(),
+              )
+            : null;
+
         return ScreenFrame(
-          title: 'Exit',
-          caption: 'Incoming files leave the lane here.',
+          title: 'Catch',
+          caption: 'Files passed to you land here.',
           children: [
             FirewallNotice(firewall: lan.firewall),
-            SignPlate(
-              style: PlateStyle.panel,
-              chamfer: 18,
-              padding: const EdgeInsets.all(22),
-              child: Row(
-                children: [
-                  CodeTag(id.osCode, inverted: true, size: 52),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('VISIBLE AS', style: HlText.marker.copyWith(color: p.muted)),
-                        const SizedBox(height: 4),
-                        Text(
-                          id.name,
-                          style: HlText.sign.copyWith(fontSize: 30, color: p.text),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Container(width: 10, height: 10, color: statusColor),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                statusText,
-                                style: HlText.marker.copyWith(color: p.text, letterSpacing: 1.5),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+            ..._incoming(context, p),
+            const SizedBox(height: 36),
+            Text('Others see you as', style: TextStyle(color: p.muted, fontSize: 14)),
+            const SizedBox(height: 8),
+            Text(
+              id.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: HlText.display(wide ? 56 : 40).copyWith(color: p.text),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(width: 8, height: 8, color: statusColor),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '$statusText, as ${osName(id.osCode)}',
+                    style: TextStyle(color: p.text, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
             if (lan.status == LanStatus.failed && lan.error != null) ...[
               const SizedBox(height: 10),
               Text(lan.error!, style: TextStyle(color: p.error, fontSize: 14)),
             ],
-            const SizedBox(height: 28),
-            const SectionMarker('Direct address'),
-            const SizedBox(height: 12),
-            if (lan.addresses.isEmpty)
-              const _AddressRow(label: 'IP', value: 'no network')
-            else
-              for (final a in lan.addresses)
-                _AddressRow(label: 'IP', value: a.address, selectable: true),
-            _AddressRow(label: 'PORT', value: '${lan.port}'),
-            const SizedBox(height: 8),
-            Text(
-              lan.addresses.isEmpty
-                  ? 'On a network where devices do not appear by themselves, type this '
-                      'address into Connect by IP on the other device.'
-                  : 'On a network where devices do not appear by themselves, scan this '
-                      'code with Hyperlane on a phone, or type the address into Connect '
-                      'by IP on the other device.',
-              style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
-            ),
-            if (lan.addresses.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: QrPlate(
-                  data: ConnectCode(
-                    addresses: [for (final a in lan.addresses) a.address],
-                    port: lan.port,
-                  ).encode(),
-                ),
-              ),
+            const SizedBox(height: 36),
+            const SectionMarker('Reach this device directly'),
+            if (wide && qr != null)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: addresses),
+                  const SizedBox(width: 36),
+                  Padding(padding: const EdgeInsets.only(top: 18), child: qr),
+                ],
+              )
+            else ...[
+              addresses,
+              if (qr != null) ...[const SizedBox(height: 18), Align(alignment: Alignment.centerLeft, child: qr)],
             ],
-            const SizedBox(height: 28),
-            const SectionMarker('Off the grid'),
-            const SizedBox(height: 12),
-            SignPlate(
-              style: PlateStyle.outline,
-              onPressed: hotspot == null
-                  ? null
-                  : () => openHotspotScreen(context, hotspot: hotspot!, lan: lan),
-              child: const Row(
-                children: [
-                  Expanded(child: Text('CREATE LOCAL HOTSPOT')),
-                  GlyphIcon(Glyph.plus, size: 20),
-                ],
-              ),
+            const SizedBox(height: 36),
+            const SectionMarker('No router? Off the grid'),
+            ActionLine(
+              label: 'Make a hotspot',
+              detail: hotspot == null
+                  ? 'Android phones can make a small Wi-Fi network of their own.'
+                  : 'This phone makes a small Wi-Fi network. Others join it with a code.',
+              onTap: hotspot == null ? null : () => openHotspotScreen(context, hotspot: hotspot!, lan: lan),
+              trailing: hotspot == null ? null : GlyphIcon(Glyph.arrow, size: 16, color: p.muted),
             ),
-            const SizedBox(height: 10),
-            SignPlate(
-              style: PlateStyle.outline,
-              onPressed: hotspot == null
-                  ? null
-                  : () => openHotspotScanScreen(context, hotspot: hotspot!, lan: lan),
-              child: const Row(
-                children: [
-                  Expanded(child: Text('SCAN HOTSPOT CODE')),
-                  GlyphIcon(Glyph.arrow, size: 20),
-                ],
-              ),
+            ActionLine(
+              label: 'Join a hotspot by its code',
+              detail: hotspot == null ? 'From an Android phone, for now.' : 'Scan the code on the phone that made it.',
+              onTap: hotspot == null ? null : () => openHotspotScanScreen(context, hotspot: hotspot!, lan: lan),
+              trailing: hotspot == null ? null : GlyphIcon(Glyph.arrow, size: 16, color: p.muted),
             ),
-            const SizedBox(height: 28),
-            const SectionMarker('Incoming'),
-            const SizedBox(height: 12),
-            ..._incoming(context, p),
           ],
         );
       },
@@ -169,84 +154,82 @@ class ExitScreen extends StatelessWidget {
   List<Widget> _incoming(BuildContext context, HlPalette p) {
     final receiving = hub.transfers.where((t) => !t.sending).toList();
     if (hub.offers.isEmpty && receiving.isEmpty) {
-      return const [LaneEmptyState(message: 'Nothing incoming. Files sent here show up first.')];
+      return const [LaneEmptyState(message: 'Nothing coming in. When someone passes you files, they show up here first.')];
     }
     return [
-      for (final o in hub.offers) ...[
-        SignPlate(
-          onPressed: () => _answer(context, o),
-          semanticLabel: 'Answer ${o.from.name}',
-          chamfer: 10,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border.all(color: p.onAccent, width: 1.5),
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                ),
-                child: Text(o.from.os, style: HlText.marker.copyWith(fontSize: 11.5, letterSpacing: 0.8)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      o.from.name.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: HlText.plate.copyWith(fontSize: 17),
-                    ),
-                    Text(
-                      '${fileCount(o.files.length)} · ${formatBytes(o.totalBytes)} · WAITING FOR YOU',
-                      style: HlText.mono.copyWith(fontSize: 12, color: p.onAccent),
-                    ),
-                  ],
-                ),
-              ),
-              const GlyphIcon(Glyph.arrow, size: 20),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
-      for (final t in receiving) ...[
+      for (final o in hub.offers) _OfferRow(offer: o, onTap: () => _answer(context, o)),
+      if (receiving.isNotEmpty) const SizedBox(height: 8),
+      for (final t in receiving)
         TransferStrip(transfer: t, onOpen: () => openTransit(context, hub, t)),
-        const SizedBox(height: 8),
-      ],
     ];
   }
 }
 
-class _AddressRow extends StatelessWidget {
-  const _AddressRow({required this.label, required this.value, this.selectable = false});
+/// An offer still waiting for an answer: a solid accent bar.
+class _OfferRow extends StatefulWidget {
+  const _OfferRow({required this.offer, required this.onTap});
 
-  final String label;
-  final String value;
-  final bool selectable;
+  final PendingOffer offer;
+  final VoidCallback onTap;
+
+  @override
+  State<_OfferRow> createState() => _OfferRowState();
+}
+
+class _OfferRowState extends State<_OfferRow> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
-    final style = HlText.mono.copyWith(color: p.text, fontSize: 15);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      color: p.surface,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(label, style: HlText.marker.copyWith(color: p.muted)),
+    final o = widget.offer;
+    final fg = p.onAccent;
+    return Semantics(
+      button: true,
+      label: 'Answer ${o.from.name}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            margin: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            color: _hover ? p.text : p.accent,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: o.from.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          const TextSpan(text: ' wants to pass you'),
+                        ]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _hover ? p.base : fg, fontSize: 15),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${fileCount(o.files.length)}, ${formatBytes(o.totalBytes)}',
+                        style: HlText.display(26).copyWith(color: _hover ? p.base : fg),
+                      ),
+                    ],
+                  ),
+                ),
+                Text('Answer', style: TextStyle(color: _hover ? p.base : fg, fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(width: 8),
+                GlyphIcon(Glyph.arrow, size: 16, color: _hover ? p.base : fg),
+              ],
+            ),
           ),
-          Expanded(
-            child: selectable ? SelectableText(value, style: style) : Text(value, style: style),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -42,7 +42,7 @@ class _HotspotScanScreenState extends State<HotspotScanScreen> {
     if (code == null) {
       setState(() {
         _rejected = text;
-        _note = 'That is not a Hyperlane hotspot code. Open Exit on the other device and scan the code there.';
+        _note = 'That is not a Hyperlane hotspot code. Open Catch on the other device and scan the code there.';
       });
       return;
     }
@@ -101,7 +101,7 @@ class _HotspotScanScreenState extends State<HotspotScanScreen> {
                             decoration: BoxDecoration(
                               color: HlPalette.asphalt.withValues(alpha: 0.7),
                               border: Border.all(color: HlPalette.signWhite, width: 1.5),
-                              borderRadius: const BorderRadius.all(Radius.circular(2)),
+                              borderRadius: BorderRadius.zero,
                             ),
                             child: const GlyphIcon(Glyph.back, size: 20, color: HlPalette.signWhite),
                           ),
@@ -109,8 +109,8 @@ class _HotspotScanScreenState extends State<HotspotScanScreen> {
                       ),
                       const SizedBox(width: 16),
                       Text(
-                        'SCAN HOTSPOT CODE',
-                        style: HlText.sign.copyWith(fontSize: 26, color: HlPalette.signWhite),
+                        'Join a hotspot',
+                        style: HlText.display(26).copyWith(color: HlPalette.signWhite),
                       ),
                     ],
                   ),
@@ -130,7 +130,7 @@ class _HotspotScanScreenState extends State<HotspotScanScreen> {
                         Text(
                           _busy
                               ? 'Joining the network...'
-                              : _note ?? 'Point the camera at the hotspot code under Exit on the other device.',
+                              : _note ?? 'Point the camera at the hotspot code on the other device.',
                           style: const TextStyle(color: HlPalette.signWhite, fontSize: 14, height: 1.4),
                         ),
                         if (_busy) ...[

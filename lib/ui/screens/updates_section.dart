@@ -69,7 +69,7 @@ class _Status extends StatelessWidget {
         return Text('Updates are available in the Android, Windows, macOS and Linux x64 apps.', style: muted);
 
       case UpdateStage.idle:
-        return checkButton('CHECK FOR UPDATES');
+        return checkButton('Check for updates');
 
       case UpdateStage.checking:
         return _Panel(children: [
@@ -88,7 +88,7 @@ class _Status extends StatelessWidget {
               Expanded(child: Text('You are on the latest version.', style: muted)),
             ]),
             const SizedBox(height: 12),
-            checkButton('CHECK AGAIN'),
+            checkButton('Check again'),
           ],
         );
 
@@ -98,10 +98,10 @@ class _Status extends StatelessWidget {
         return _Panel(children: [
           Row(children: [
             Expanded(
-              child: Text('v${u.version} AVAILABLE',
-                  style: HlText.sign.copyWith(fontSize: 26, color: p.text)),
+              child: Text('v${u.version} is out',
+                  style: HlText.display(26).copyWith(color: p.text)),
             ),
-            if (u.preRelease) const CodeTag('PRE', size: 30),
+            if (u.preRelease) const CodeTag('Pre', size: 30),
           ]),
           const SizedBox(height: 6),
           Text('${formatBytes(u.asset.size)} download, verified before installing.',
@@ -110,9 +110,9 @@ class _Status extends StatelessWidget {
           if (c.stage == UpdateStage.blocked) ...[
             Text(c.message ?? '', style: muted.copyWith(color: p.text)),
             const SizedBox(height: 12),
-            SignPlate(onPressed: c.resolveBlocker, child: const Text('ALLOW INSTALLS')),
+            SignPlate(onPressed: c.resolveBlocker, child: const Text('Allow installs')),
           ] else
-            SignPlate(onPressed: c.install, child: const Text('DOWNLOAD AND INSTALL')),
+            SignPlate(onPressed: c.install, child: const Text('Download and install')),
         ]);
 
       case UpdateStage.downloading:
@@ -120,7 +120,7 @@ class _Status extends StatelessWidget {
         return _Panel(children: [
           Row(children: [
             Expanded(
-              child: Text('DOWNLOADING v${c.update!.version}',
+              child: Text('Downloading v${c.update!.version}',
                   style: HlText.plate.copyWith(color: p.text)),
             ),
             Text('${(frac * 100).floor()}%',
@@ -153,7 +153,7 @@ class _Status extends StatelessWidget {
               child: Text(c.message ?? 'Update failed.', style: muted.copyWith(color: p.text)),
             ),
             const SizedBox(height: 12),
-            checkButton('TRY AGAIN'),
+            checkButton('Try again'),
           ],
         );
     }
@@ -226,7 +226,7 @@ class UpdateBanner extends StatelessWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    'UPDATE READY  ·  v${controller.update!.version}',
+                                    'v${controller.update!.version} is ready',
                                     style: HlText.plate.copyWith(fontSize: 15, color: p.onAccent),
                                   ),
                                 ),
@@ -244,7 +244,7 @@ class UpdateBanner extends StatelessWidget {
                           onTap: controller.dismissBanner,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            child: Text('LATER',
+                            child: Text('Later',
                                 style: HlText.marker.copyWith(color: p.onAccent)),
                           ),
                         ),

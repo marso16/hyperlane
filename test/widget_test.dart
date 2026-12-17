@@ -60,24 +60,25 @@ void phone(WidgetTester tester, {double height = 860}) {
 }
 
 void main() {
-  testWidgets('phone layout shows On-ramp and switches tabs', (tester) async {
+  testWidgets('phone layout shows Pass and switches tabs', (tester) async {
     phone(tester);
     final hub = idleHub(FakeEngine());
     await tester.pumpWidget(HyperlaneApp(hub: hub));
     await tester.pump();
 
-    expect(find.text('SELECT FILES'), findsOneWidget);
-    expect(find.text('CONNECT BY IP'), findsOneWidget);
+    expect(find.text('Around you'), findsOneWidget);
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Type a code'), findsOneWidget);
 
-    await tester.tap(find.text('EXIT').last);
+    await tester.tap(find.text('Catch').last);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('VISIBLE AS'), findsOneWidget);
+    expect(find.text('Others see you as'), findsOneWidget);
 
-    await tester.tap(find.text('SETTINGS').last);
+    await tester.tap(find.text('Settings').last);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.scrollUntilVisible(find.text('CONCRETE'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.text('Light'), 200, scrollable: find.byType(Scrollable).last);
     await tester.pump();
-    await tester.tap(find.text('CONCRETE'));
+    await tester.tap(find.text('Light'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(hub.settings.themeMode, ThemeMode.light);
   });
@@ -90,16 +91,18 @@ void main() {
     await tester.pumpWidget(HyperlaneApp(hub: idleHub(FakeEngine())));
     await tester.pump();
 
-    expect(find.text('HYPERLANE'), findsOneWidget);
-    expect(find.text('LOGBOOK'), findsOneWidget);
+    expect(find.text('hyperlane'), findsOneWidget);
+    expect(find.text('Log'), findsOneWidget);
+    expect(find.text('Others see you as'), findsOneWidget);
+    expect(find.text('Add files'), findsOneWidget);
   });
 
-  testWidgets('nearby devices appear as plates', (tester) async {
+  testWidgets('devices around appear as rows', (tester) async {
     phone(tester, height: 1200);
     final hub = idleHub(FakeEngine());
     await tester.pumpWidget(HyperlaneApp(hub: hub));
     await tester.pump();
-    expect(find.text('SCANNING'), findsOneWidget);
+    expect(find.text('Looking on this network'), findsOneWidget);
 
     hub.lan
       ..status = LanStatus.online
@@ -110,10 +113,9 @@ void main() {
       ..notifyListeners();
     await tester.pump();
 
-    expect(find.text('2 FOUND'), findsOneWidget);
-    expect(find.text('OFFICE PC'), findsOneWidget);
-    expect(find.text('192.168.1.31:53318'), findsOneWidget);
-    expect(find.text('IP'), findsOneWidget); // manual tag
+    expect(find.text('2 devices here, still looking'), findsOneWidget);
+    expect(find.text('Office PC'), findsOneWidget);
+    expect(find.text('Android, not paired yet, added by address'), findsOneWidget);
   });
 
   testWidgets('loaded files go to the tapped device and open In transit', (tester) async {
@@ -131,11 +133,13 @@ void main() {
       ..devices = [device('a', 'Office PC', 'WIN', '192.168.1.20')]
       ..notifyListeners();
     await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // rows sweep in
 
-    expect(find.text('holiday.jpg'), findsOneWidget);
-    expect(find.text('2 FILES · 3.0 KB'), findsOneWidget);
+    expect(find.text('holiday.jpg and notes.txt'), findsOneWidget);
+    expect(find.text('2 files'), findsOneWidget);
+    expect(find.text('3.0 KB'), findsOneWidget);
 
-    await tester.tap(find.text('OFFICE PC'));
+    await tester.tap(find.text('Office PC'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -143,14 +147,14 @@ void main() {
     expect(cmd.host, '192.168.1.20');
     expect(cmd.items.map((i) => i.relativePath), ['holiday.jpg', 'notes.txt']);
     expect(cmd.streams, 4);
-    expect(find.text('IN TRANSIT'), findsOneWidget);
-    expect(find.text('WAITING FOR OFFICE PC'), findsOneWidget);
+    expect(find.text('to Office PC'), findsOneWidget);
+    expect(find.text('Waiting for Office PC'), findsOneWidget);
 
     engine.emit(TransferRolling(cmd.id));
     engine.emit(TransferProgress(id: cmd.id, bytes: 2500, finishedFiles: const [0], partialFiles: const {}));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('SENDING'), findsOneWidget);
-    expect(find.text('83'), findsOneWidget); // percent
+    expect(find.text('Passing'), findsOneWidget);
+    expect(find.text('83%'), findsOneWidget);
 
     engine.emit(TransferCompleted(
       id: cmd.id,
@@ -159,9 +163,39 @@ void main() {
       savedPaths: const [],
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('DELIVERED'), findsOneWidget);
-    expect(find.text('AVERAGE'), findsOneWidget);
+    expect(find.text('Delivered'), findsOneWidget);
+    expect(find.text('Average'), findsOneWidget);
     expect(hub.logbook.trips.single.outcome, TripOutcome.done);
+  });
+
+  testWidgets('dragging your hand onto a device passes to it', (tester) async {
+    phone(tester, height: 1200);
+    final engine = FakeEngine();
+    final hub = idleHub(engine);
+    final dir = Directory.systemTemp.createTempSync('hl_drag_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final a = File(p.join(dir.path, 'map.pdf'))..writeAsBytesSync(List.filled(900, 1));
+
+    await tester.pumpWidget(HyperlaneApp(hub: hub));
+    await tester.runAsync(() => hub.addFiles([a.path]));
+    hub.lan
+      ..devices = [device('a', 'Office PC', 'WIN', '192.168.1.20')]
+      ..notifyListeners();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // rows sweep in
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text('In your hand')));
+    await gesture.moveBy(const Offset(0, -30)); // past the drag slop
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.text('Office PC')));
+    await tester.pump();
+    expect(find.text('Let go to pass 1 file'), findsOneWidget);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(engine.commands.whereType<StartSend>().single.host, '192.168.1.20');
+    expect(find.text('to Office PC'), findsOneWidget);
   });
 
   testWidgets('an incoming offer asks first, then shows progress', (tester) async {
@@ -178,34 +212,33 @@ void main() {
       address: '192.168.1.31',
     ));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 1000));
 
-    expect(find.text('INCOMING'), findsOneWidget);
-    expect(find.text('PIXEL'), findsWidgets);
+    expect(find.textContaining('wants to pass you'), findsOneWidget);
+    expect(find.text('2 files'), findsOneWidget);
     expect(find.text('a.jpg'), findsOneWidget);
 
-    await tester.tap(find.text('ACCEPT'));
+    await tester.tap(find.text('Catch it'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     final answer = engine.commands.whereType<AnswerOffer>().single;
     expect(answer.id, 'offer1');
     expect(answer.saveDir, '/tmp/hl-inbox');
-    expect(find.text('IN TRANSIT'), findsOneWidget);
-    expect(find.text('FROM'), findsOneWidget);
+    expect(find.text('from Pixel'), findsOneWidget);
 
     engine.emit(const TransferRolling('offer1'));
     engine.emit(const TransferProgress(id: 'offer1', bytes: 5000000, finishedFiles: [0], partialFiles: {1: 1000000}));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('RECEIVING'), findsOneWidget);
-    expect(find.text('50'), findsOneWidget);
-    expect(find.text('1 / 2 DONE'), findsOneWidget);
+    expect(find.text('Catching'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('1 of 2 done'), findsOneWidget);
 
-    await tester.tap(find.text('CANCEL TRANSFER'));
+    await tester.tap(find.text('Stop catching'));
     expect(engine.commands.whereType<CancelTransfer>().single.id, 'offer1');
     engine.emit(const TransferStopped('offer1', StopKind.cancelled, 'x'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('CANCELLED'), findsOneWidget);
+    expect(find.text('Cancelled'), findsOneWidget);
     expect(find.text('You cancelled the transfer.'), findsOneWidget);
   });
 
@@ -221,13 +254,13 @@ void main() {
       address: '192.168.1.31',
     ));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('INCOMING'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.textContaining('wants to pass you'), findsOneWidget);
 
     engine.emit(const OfferWithdrawn('o2', 'gone'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('INCOMING'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('wants to pass you'), findsNothing);
     expect(find.text('Pixel cancelled before you answered.'), findsOneWidget);
   });
 
@@ -244,21 +277,22 @@ void main() {
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('DECLINE'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.tap(find.text('Not now'));
+    await tester.pump(const Duration(milliseconds: 600));
     expect(engine.commands.whereType<AnswerOffer>().single.saveDir, isNull);
 
-    await tester.tap(find.text('LOGBOOK').last);
+    await tester.tap(find.text('Log').last);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('FROM PIXEL'), findsOneWidget);
-    expect(find.text('DECLINED'), findsOneWidget);
+    expect(find.text('From Pixel'), findsOneWidget);
+    expect(find.text('Declined'), findsOneWidget);
   });
 
   testWidgets('settings change the lane count', (tester) async {
     phone(tester, height: 1400);
     final hub = idleHub(FakeEngine());
     await tester.pumpWidget(HyperlaneApp(hub: hub));
-    await tester.tap(find.text('SETTINGS').last);
+    await tester.tap(find.text('Settings').last);
     await tester.pump(const Duration(milliseconds: 300));
 
     await tester.tap(find.byKey(const ValueKey('lanes+')));
@@ -271,7 +305,7 @@ void main() {
     expect(hub.settings.streams, 1);
   });
 
-  testWidgets('initialPaths loads files onto the On-ramp on launch', (tester) async {
+  testWidgets('initialPaths puts files in your hand on launch', (tester) async {
     phone(tester);
     final tmp = Directory.systemTemp.createTempSync('hl_init_paths');
     addTearDown(() => tmp.deleteSync(recursive: true));

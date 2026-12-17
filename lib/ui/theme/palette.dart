@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The Hyperlane color set: asphalt, concrete and a single lane-amber accent.
+/// The Hyperlane colour set (2.0, "Pass"): paper and ink, ruled with hairlines,
+/// and a single ultramarine accent.
 @immutable
 class HlPalette extends ThemeExtension<HlPalette> {
   const HlPalette({
@@ -12,11 +13,12 @@ class HlPalette extends ThemeExtension<HlPalette> {
     required this.text,
     required this.muted,
     required this.line,
+    required this.rule,
     required this.success,
     required this.error,
   });
 
-  /// Screen background (asphalt / concrete).
+  /// Screen background (paper / ink).
   final Color base;
 
   /// Panels and lists sitting on the base.
@@ -25,56 +27,65 @@ class HlPalette extends ThemeExtension<HlPalette> {
   /// Pressed or highlighted surfaces.
   final Color raised;
 
-  /// Lane amber: the only accent color in the app.
+  /// Ultramarine: the only accent colour in the app.
   final Color accent;
 
   /// Text drawn on top of the accent.
   final Color onAccent;
 
-  /// Main text (sign white / ink).
+  /// Main text (ink on paper, paper on ink).
   final Color text;
 
   /// Secondary text and inactive markings.
   final Color muted;
 
-  /// Lane markings, separators and outlines.
+  /// Soft separators between rows.
   final Color line;
 
-  /// Signal green for finished transfers.
+  /// Strong one-pixel rules: under titles, around the main sections and
+  /// outlined buttons. Always the text colour.
+  final Color rule;
+
+  /// Finished transfers.
   final Color success;
 
-  /// Stop red for failures.
+  /// Failures.
   final Color error;
 
-  /// Fixed colors for things that must look the same in both themes, such
-  /// as QR codes.
-  static const signWhite = Color(0xFFF2F2EE);
-  static const asphalt = Color(0xFF16181B);
+  /// Fixed colours for things that must look the same in both themes, such
+  /// as QR codes and the camera screens.
+  static const signWhite = Color(0xFFF2F1EC);
+  static const asphalt = Color(0xFF101010);
+
+  /// The accent in the light theme; incoming offers fill the screen with it.
+  static const ultramarine = Color(0xFF2433FF);
 
   static const dark = HlPalette(
-    base: Color(0xFF16181B),
-    surface: Color(0xFF202328),
-    raised: Color(0xFF2A2E34),
-    accent: Color(0xFFFFB000),
-    onAccent: Color(0xFF16181B),
-    text: Color(0xFFF2F2EE),
-    muted: Color(0xFF8B9097),
-    line: Color(0xFF3A3F46),
-    success: Color(0xFF2FBF71),
-    error: Color(0xFFE5484D),
+    base: Color(0xFF0E0E10),
+    surface: Color(0xFF18181B),
+    raised: Color(0xFF242428),
+    accent: Color(0xFF5B66FF),
+    onAccent: Color(0xFFFFFFFF),
+    text: Color(0xFFEDEBE4),
+    muted: Color(0xFF9A978E),
+    line: Color(0xFF2E2E33),
+    rule: Color(0xFFEDEBE4),
+    success: Color(0xFF3DCB86),
+    error: Color(0xFFFF6B5E),
   );
 
   static const light = HlPalette(
-    base: Color(0xFFE9E7E2),
-    surface: Color(0xFFF4F2ED),
-    raised: Color(0xFFDCD9D2),
-    accent: Color(0xFFC98A00),
-    onAccent: Color(0xFF1B1C1E),
-    text: Color(0xFF1B1C1E),
-    muted: Color(0xFF6A6D72),
-    line: Color(0xFFC4C0B8),
-    success: Color(0xFF2FBF71),
-    error: Color(0xFFE5484D),
+    base: Color(0xFFF2F1EC),
+    surface: Color(0xFFE9E7E0),
+    raised: Color(0xFFDCDAD2),
+    accent: ultramarine,
+    onAccent: Color(0xFFFFFFFF),
+    text: Color(0xFF101010),
+    muted: Color(0xFF66655F),
+    line: Color(0xFFC9C6BC),
+    rule: Color(0xFF101010),
+    success: Color(0xFF1E7A4C),
+    error: Color(0xFFC8261B),
   );
 
   static HlPalette of(BuildContext context) =>
@@ -90,6 +101,7 @@ class HlPalette extends ThemeExtension<HlPalette> {
     Color? text,
     Color? muted,
     Color? line,
+    Color? rule,
     Color? success,
     Color? error,
   }) {
@@ -102,6 +114,7 @@ class HlPalette extends ThemeExtension<HlPalette> {
       text: text ?? this.text,
       muted: muted ?? this.muted,
       line: line ?? this.line,
+      rule: rule ?? this.rule,
       success: success ?? this.success,
       error: error ?? this.error,
     );
@@ -119,6 +132,7 @@ class HlPalette extends ThemeExtension<HlPalette> {
       text: Color.lerp(text, other.text, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
       line: Color.lerp(line, other.line, t)!,
+      rule: Color.lerp(rule, other.rule, t)!,
       success: Color.lerp(success, other.success, t)!,
       error: Color.lerp(error, other.error, t)!,
     );

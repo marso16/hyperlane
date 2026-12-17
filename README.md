@@ -8,8 +8,8 @@ No cloud, no account, no internet: files go straight from one device to the othe
 <img src="docs/screenshots/desktop-transit.png" alt="Hyperlane on Windows sending a folder to a phone at 83 MB/s" width="100%">
 
 <p>
-  <img src="docs/screenshots/android-onramp.png" alt="On-ramp on Android with files loaded and two PCs nearby" width="32%">
-  <img src="docs/screenshots/android-incoming.png" alt="The incoming prompt on Android" width="32%">
+  <img src="docs/screenshots/android-onramp.png" alt="Pass on Android with files in your hand and two PCs around" width="32%">
+  <img src="docs/screenshots/android-incoming.png" alt="Studio PC wants to pass you 4 files: the incoming prompt on Android" width="32%">
   <img src="docs/screenshots/android-transit.png" alt="Receiving on Android at 69 MB/s" width="32%">
 </p>
 
@@ -40,7 +40,7 @@ Most phones from the last few years need `hyperlane-arm64-v8a.apk`. Older 32-bit
 - **Installer (recommended):** run `hyperlane-windows-x64.msi`. It installs for your user only (no admin prompt) into `%LocalAppData%\Programs\Hyperlane`, adds a Start menu entry, and in *Custom Setup* lets you choose the **desktop shortcut** and the **"Send with Hyperlane"** right-click menu in Explorer (both on by default). Uninstall it from *Settings > Apps > Installed apps*.
 - **Portable:** unzip `hyperlane-windows-x64.zip` anywhere and run `hyperlane.exe`.
 
-The installer is not code-signed, so Windows SmartScreen may say "Windows protected your PC": choose **More info > Run anyway**. When Windows Firewall asks, allow Hyperlane on **private networks**, or other devices will not find it. If that prompt was cancelled, or the network is set to Public, Hyperlane says so on its On-ramp and Exit screens and can fix it with one admin prompt.
+The installer is not code-signed, so Windows SmartScreen may say "Windows protected your PC": choose **More info > Run anyway**. When Windows Firewall asks, allow Hyperlane on **private networks**, or other devices will not find it. If that prompt was cancelled, or the network is set to Public, Hyperlane says so on its Pass and Catch screens and can fix it with one admin prompt.
 
 ### macOS
 - Download `hyperlane-macos-universal.dmg` (works on both Apple Silicon and Intel Macs) and drag **Hyperlane** to **Applications**.
@@ -53,22 +53,24 @@ The installer is not code-signed, so Windows SmartScreen may say "Windows protec
 ## Sending files
 
 1. Open Hyperlane on both devices, on the same network.
-2. On the sending device, open **On-ramp** and load files with **Select files**, **Folder**, or **Gallery** on Android. On desktop you can also drag files and folders onto the window; on Windows, right-click files or folders in Explorer and choose **Send with Hyperlane**; on Android, use **Share > Hyperlane** from any app.
-3. Tap the receiving device under **Nearby**.
-4. The other device asks whether to accept. Once it does, **In transit** shows the speed, the parallel lanes and every file.
+2. On the sending device, open **Pass** and put files in your hand with **Add files**, **Add a folder** or **Text from clipboard** (**Files**, **Photos**, **Folder** and **Text** on a phone). On desktop you can also drag files and folders onto the window; on Windows, right-click files or folders in Explorer and choose **Send with Hyperlane**; on Android, use **Share > Hyperlane** from any app.
+3. Tap the receiving device under **Around you**, or drag your hand onto it. On desktop, files dragged in from outside can be dropped straight onto a device.
+4. The other device turns blue and asks whether to **Catch it**. Once it does, both sides show the speed, how far it is, the parallel lanes and every file.
 
-Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On desktop you can pick another folder in **Settings**. Past transfers are listed in **Logbook**.
+To pass the same files to several devices at once, choose **Pass to several** (or long-press a device) and tick them.
+
+Received files go to `Downloads/Hyperlane` (on Android, the `Download/Hyperlane` folder). On desktop you can pick another folder in **Settings**. Past transfers are listed in **Log**.
 
 ### When devices do not see each other
-Guest Wi-Fi, "AP isolation" and some routers block the way devices find each other. Use **On-ramp > Connect by IP** and type the address shown under **Exit > Direct address** on the other device. On Android, **Scan its code** reads the QR code shown there instead.
+Guest Wi-Fi, "AP isolation" and some routers block the way devices find each other. Use **Pass > Type a code or address** and type the address shown under **Catch > Reach this device directly** on the other device. On Android, **Scan its code** reads the QR code shown there instead.
 
 ### When the connection drops
 The sender keeps trying for about a minute and a half, and follows the other device if it comes back at a new address. After that the transfer waits with **Resume** and **Give up**. Either way it continues where it stopped. Unfinished transfers are kept for three days.
 
 ### Pairing your devices
-Tap **PAIR** next to a device under **Nearby**. Both screens show the same 6-digit code: check that they match and tap **MATCH** on both. From then on the device carries a **PAIRED** tag, and nothing else on the network can use its name or send as it.
+Tap **Pair first** next to a device under **Around you**. Both screens show the same 6-digit code: check that they match and tap **Match** on both. From then on the device is listed as paired, and nothing else on the network can use its name or send as it.
 
-A paired device can send to you without asking: turn on **Always accept from ...** in the incoming prompt, or the switch in **Settings > Paired devices**, where you can also unpair it. Devices trusted in Hyperlane 1.0 need pairing once.
+A paired device can send to you without asking: tick **Always catch from ...** in the incoming prompt, or the switch in **Settings > Paired devices**, where you can also unpair it. Devices trusted in Hyperlane 1.0 need pairing once.
 
 ### On Android
 Transfers keep going with the screen off, with progress in a notification. If files arrive while Hyperlane is in the background, a notification asks you to open it. Closing Hyperlane from the recent apps list stops running transfers.
@@ -118,4 +120,4 @@ App icons and installer artwork are generated from `assets/brand/hyperlane-logo.
 
 ## License
 
-[MIT](LICENSE). Bundled fonts (Barlow, Barlow Condensed, JetBrains Mono) are under the SIL Open Font License; see `assets/fonts/`.
+[MIT](LICENSE). Bundled fonts (Instrument Sans, JetBrains Mono) are under the SIL Open Font License; see `assets/fonts/`.

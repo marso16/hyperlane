@@ -34,23 +34,23 @@ void main() {
   testWidgets('firewall notice stays hidden while the way is open', (tester) async {
     final m = await monitorWith({'firewallOn': true, 'allowed': true});
     await tester.pumpWidget(themed(FirewallNotice(firewall: m)));
-    expect(find.textContaining('FIREWALL'), findsNothing);
-    expect(find.textContaining('PUBLIC'), findsNothing);
+    expect(find.textContaining('Firewall'), findsNothing);
+    expect(find.textContaining('Public'), findsNothing);
   });
 
   testWidgets('a block rule offers to allow Hyperlane', (tester) async {
     final m = await monitorWith({'firewallOn': true, 'allowed': true, 'blocked': true});
     await tester.pumpWidget(themed(FirewallNotice(firewall: m)));
-    expect(find.text('WINDOWS FIREWALL BLOCKS HYPERLANE'), findsOneWidget);
-    expect(find.text('ALLOW HYPERLANE'), findsOneWidget);
+    expect(find.text('Windows Firewall blocks Hyperlane'), findsOneWidget);
+    expect(find.text('Allow Hyperlane'), findsOneWidget);
   });
 
   testWidgets('a public network offers settings or allowing anyway', (tester) async {
     final m = await monitorWith({'firewallOn': true, 'publicNetwork': true});
     await tester.pumpWidget(themed(FirewallNotice(firewall: m)));
-    expect(find.text('THIS NETWORK IS SET TO PUBLIC'), findsOneWidget);
-    expect(find.text('NETWORK SETTINGS'), findsOneWidget);
-    expect(find.text('ALLOW ANYWAY'), findsOneWidget);
+    expect(find.text('This network is set to Public'), findsOneWidget);
+    expect(find.text('Network settings'), findsOneWidget);
+    expect(find.text('Allow anyway'), findsOneWidget);
   });
 
   testWidgets('Exit shows a connect code when there is an address', (tester) async {

@@ -66,7 +66,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
     final border = OutlineInputBorder(
-      borderRadius: const BorderRadius.all(Radius.circular(2)),
+      borderRadius: BorderRadius.zero,
       borderSide: BorderSide(color: p.line, width: 1.5),
     );
     return Dialog(
@@ -86,10 +86,10 @@ class _ConnectDialogState extends State<_ConnectDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('CONNECT BY IP', style: HlText.sign.copyWith(fontSize: 28, color: p.text)),
+              Text('Type a code or address', style: HlText.display(28).copyWith(color: p.text)),
               const SizedBox(height: 8),
               Text(
-                'Find the address on the other device, under Exit > Direct address.',
+                'Find the address on the other device, under Catch > Reach this device directly.',
                 style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
               ),
               if (Platform.isAndroid) ...[
@@ -99,13 +99,13 @@ class _ConnectDialogState extends State<_ConnectDialog> {
                   onPressed: _busy ? null : _scan,
                   child: Row(
                     children: [
-                      Expanded(child: Text('SCAN ITS CODE', style: HlText.plate.copyWith(fontSize: 17))),
+                      Expanded(child: Text('Scan its code', style: HlText.plate.copyWith(fontSize: 17))),
                       const GlyphIcon(Glyph.arrow, size: 20),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
-                Text('OR TYPE THE ADDRESS', style: HlText.marker.copyWith(color: p.muted)),
+                Text('Or type the address', style: HlText.marker.copyWith(color: p.muted)),
               ],
               const SizedBox(height: 18),
               TextField(
@@ -148,14 +148,14 @@ class _ConnectDialogState extends State<_ConnectDialog> {
                     child: SignPlate(
                       style: PlateStyle.outline,
                       onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                      child: const Center(child: Text('CANCEL')),
+                      child: const Center(child: Text('Cancel')),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: SignPlate(
                       onPressed: _busy ? null : _connect,
-                      child: const Center(child: Text('CONNECT')),
+                      child: const Center(child: Text('Connect')),
                     ),
                   ),
                 ],

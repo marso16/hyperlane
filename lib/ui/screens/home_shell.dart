@@ -13,8 +13,7 @@ import '../../services/transfer_hub.dart';
 import '../../update/update_controller.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
-import '../widgets/lane_h_mark.dart';
-import '../widgets/markers.dart';
+import '../widgets/drop_router.dart';
 import '../widgets/offer_dialog.dart';
 import '../widgets/pair_dialog.dart';
 import 'exit_screen.dart';
@@ -24,11 +23,10 @@ import 'settings_screen.dart';
 import 'transit_screen.dart';
 import 'updates_section.dart';
 
-/// Top-level navigation, styled like numbered highway exits.
+/// Top-level navigation: four numbered words, Pass, Catch, Log and Settings.
 ///
-/// Wide windows (Windows desktop, tablets) get a left rail; phones get a flat
-/// bottom bar. Neither uses pill indicators or round icon buttons: the active
-/// tab is marked with an amber lane bar.
+/// Wide windows get a left rail closed by a single rule; phones get a bar of
+/// the same four words along the bottom. The active one is simply blue.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
@@ -56,7 +54,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _tabs = ['On-ramp', 'Exit', 'Logbook', 'Settings'];
+  static const _tabs = ['Pass', 'Catch', 'Log', 'Settings'];
   static const _settingsTab = 3;
 
   int _index = 0;
@@ -69,8 +67,7 @@ class _HomeShellState extends State<HomeShell> {
   StreamSubscription<PairState>? _pairs;
   AppLifecycleListener? _lifecycle;
 
-  /// Files are being dragged over the window.
-  bool _dragging = false;
+  final _router = DropRouter.instance;
 
   static final _desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   static const _windowsChannel = MethodChannel('dev.hyperlane/windows');
@@ -135,18 +132,40 @@ class _HomeShellState extends State<HomeShell> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Files and folders dropped anywhere on the window go onto the ramp.
+  void _onDragEntered(DropEventDetails details) {
+    if (_index != 0) setState(() => _index = 0);
+    _router.move(details.globalPosition);
+  }
+
+  /// Files and folders dropped on the window go into your hand. Dropped
+  /// straight onto a device row, they are passed to it at once.
   Future<void> _onDrop(DropDoneDetails details) async {
-    setState(() {
-      _dragging = false;
-      _index = 0;
-    });
+    final target = _router.deviceAt(details.globalPosition);
+    _router.end();
+    setState(() => _index = 0);
+    final hub = widget.hub;
     final res = await loadPathsOntoRamp(
-      widget.hub,
+      hub,
       [for (final item in details.files) item.path],
     );
     if (!mounted || res.offered == 0) return;
-    _say(describeLoadedItems(res.offered, res.added));
+    final device = target == null
+        ? null
+        : hub.lan.devices.where((d) => dropIdOf(d) == target).firstOrNull;
+    if (device == null || hub.ramp.isEmpty) {
+      _say(describeLoadedItems(res.offered, res.added));
+      return;
+    }
+    if (device.outdated) {
+      _say('${device.info.name} runs an older Hyperlane. Update it to pass to it.');
+      return;
+    }
+    try {
+      final t = hub.send(device);
+      await openTransit(context, hub, t);
+    } catch (e) {
+      if (mounted) _say('Could not pass to ${device.info.name}: $e');
+    }
   }
 
   /// Files shared from another app land on the ramp: show it.
@@ -156,7 +175,7 @@ class _HomeShellState extends State<HomeShell> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(count == 1 ? '1 file loaded. Pick a device to send it.' : '$count files loaded. Pick a device to send them.'),
+        content: Text(count == 1 ? '1 file in your hand. Pick a device to pass it.' : '$count files in your hand. Pick a device to pass them.'),
       ));
   }
 
@@ -166,8 +185,8 @@ class _HomeShellState extends State<HomeShell> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text('Receiving from ${t.peer.name}, a paired device.'),
-        action: SnackBarAction(label: 'VIEW', onPressed: () => openTransit(context, widget.hub, t)),
+        content: Text('Catching from ${t.peer.name}, a paired device.'),
+        action: SnackBarAction(label: 'Watch', onPressed: () => openTransit(context, widget.hub, t)),
       ));
   }
 
@@ -208,17 +227,16 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final p = HlPalette.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 720;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     final screen = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      switchInCurve: Curves.easeOut,
+      duration: Duration(milliseconds: still ? 0 : 220),
+      switchInCurve: Curves.easeOutCubic,
       transitionBuilder: (child, anim) => FadeTransition(
         opacity: anim,
         child: SlideTransition(
-          position: Tween(begin: const Offset(0.02, 0), end: Offset.zero)
-              .animate(anim),
+          position: Tween(begin: const Offset(0, 0.015), end: Offset.zero).animate(anim),
           child: child,
         ),
       ),
@@ -226,6 +244,7 @@ class _HomeShellState extends State<HomeShell> {
     );
     Widget body = Column(
       children: [
+        if (!wide) _PhoneHeader(hub: widget.hub),
         UpdateBanner(
           controller: widget.updates,
           onOpen: () => setState(() => _index = _settingsTab),
@@ -235,13 +254,14 @@ class _HomeShellState extends State<HomeShell> {
     );
     if (_desktop) {
       body = DropTarget(
-        onDragEntered: (_) => setState(() => _dragging = true),
-        onDragExited: (_) => setState(() => _dragging = false),
+        onDragEntered: _onDragEntered,
+        onDragUpdated: (d) => _router.move(d.globalPosition),
+        onDragExited: (_) => _router.end(),
         onDragDone: _onDrop,
-        child: Stack(
+        child: Column(
           children: [
-            body,
-            if (_dragging) const Positioned.fill(child: _DropOverlay()),
+            _DropBanner(router: _router, hub: widget.hub),
+            Expanded(child: body),
           ],
         ),
       );
@@ -252,11 +272,11 @@ class _HomeShellState extends State<HomeShell> {
         body: Row(
           children: [
             _Rail(
+              hub: widget.hub,
               tabs: _tabs,
               index: _index,
               onSelect: (i) => setState(() => _index = i),
             ),
-            Container(width: 1, color: p.line),
             Expanded(child: body),
           ],
         ),
@@ -264,7 +284,7 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     return Scaffold(
-      body: body,
+      body: SafeArea(bottom: false, child: body),
       bottomNavigationBar: _BottomBar(
         tabs: _tabs,
         index: _index,
@@ -274,104 +294,127 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
-/// Shown while files hover over the window: an on-ramp merge sign.
-class _DropOverlay extends StatelessWidget {
-  const _DropOverlay();
+/// A blue strip across the top while files are dragged over the window. It
+/// says where they will go: onto the device under the pointer, or into your
+/// hand when the pointer is anywhere else.
+class _DropBanner extends StatelessWidget {
+  const _DropBanner({required this.router, required this.hub});
+
+  final DropRouter router;
+  final TransferHub hub;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: router,
+      builder: (context, _) {
+        final p = HlPalette.of(context);
+        final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        final hover = router.hover;
+        final name = hover == null
+            ? null
+            : hub.lan.devices.where((d) => dropIdOf(d) == hover).firstOrNull?.info.name;
+        final text = name != null
+            ? 'Let go to pass to $name'
+            : 'Let go to hold them, or move onto a device to pass them straight away';
+        return IgnorePointer(
+          child: AnimatedContainer(
+            duration: Duration(milliseconds: still ? 0 : 180),
+            curve: Curves.easeOutCubic,
+            height: router.dragging ? 44 : 0,
+            color: p.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 48),
+            alignment: Alignment.centerLeft,
+            child: router.dragging
+                ? Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.onAccent, fontSize: 15, fontWeight: FontWeight.w600),
+                  )
+                : null,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The lowercase name of the app, set in the body face.
+class _Wordmark extends StatelessWidget {
+  const _Wordmark({this.size = 22});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
-    return IgnorePointer(
-      child: Container(
-        color: p.base.withValues(alpha: 0.88),
-        padding: const EdgeInsets.all(28),
-        child: CustomPaint(
-          painter: _DashedFrame(color: p.accent),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('DROP TO LOAD', style: HlText.sign.copyWith(fontSize: 44, color: p.accent)),
-                const SizedBox(height: 8),
-                Text(
-                  'Files and folders join the on-ramp.',
-                  style: TextStyle(color: p.text, fontSize: 15),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return Text(
+      'hyperlane',
+      maxLines: 1,
+      style: TextStyle(
+        fontFamily: HlFonts.display,
+        fontSize: size,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -size * 0.02,
+        color: p.text,
       ),
     );
   }
 }
 
-/// A rectangle drawn in lane-marking dashes.
-class _DashedFrame extends CustomPainter {
-  _DashedFrame({required this.color});
+/// Phones: the wordmark on the left and the name others see on the right.
+class _PhoneHeader extends StatelessWidget {
+  const _PhoneHeader({required this.hub});
 
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 4;
-    const dash = 22.0, gap = 14.0;
-    void line(Offset a, Offset b) {
-      final length = (b - a).distance;
-      final dir = (b - a) / length;
-      for (var d = 0.0; d < length; d += dash + gap) {
-        final end = d + dash > length ? length : d + dash;
-        canvas.drawLine(a + dir * d, a + dir * end, paint);
-      }
-    }
-
-    final r = Offset.zero & size;
-    line(r.topLeft, r.topRight);
-    line(r.topRight, r.bottomRight);
-    line(r.bottomRight, r.bottomLeft);
-    line(r.bottomLeft, r.topLeft);
-  }
-
-  @override
-  bool shouldRepaint(_DashedFrame old) => old.color != color;
-}
-
-class _Wordmark extends StatelessWidget {
-  const _Wordmark();
+  final TransferHub hub;
 
   @override
   Widget build(BuildContext context) {
-    final p = HlPalette.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const LaneHMark(size: 26),
-        const SizedBox(width: 10),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'HYPERLANE',
-              style: HlText.plate.copyWith(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2.5,
-                color: p.text,
+    return ListenableBuilder(
+      listenable: hub.lan,
+      builder: (context, _) {
+        final p = HlPalette.of(context);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              const _Wordmark(size: 18),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'You are '),
+                    TextSpan(
+                      text: hub.lan.identity.name,
+                      style: TextStyle(color: p.text, fontWeight: FontWeight.w600),
+                    ),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: p.muted, fontSize: 12.5),
+                ),
               ),
-            ),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
 class _Rail extends StatelessWidget {
-  const _Rail({required this.tabs, required this.index, required this.onSelect});
+  const _Rail({
+    required this.hub,
+    required this.tabs,
+    required this.index,
+    required this.onSelect,
+  });
 
+  final TransferHub hub;
   final List<String> tabs;
   final int index;
   final ValueChanged<int> onSelect;
@@ -381,23 +424,52 @@ class _Rail extends StatelessWidget {
     final p = HlPalette.of(context);
     return Container(
       width: 220,
-      color: p.surface,
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: p.rule)),
+      ),
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 28, 20, 32),
-              child: _Wordmark(),
-            ),
-            for (var i = 0; i < tabs.length; i++)
-              _RailTab(
-                number: i + 1,
-                label: tabs[i],
-                active: i == index,
-                onTap: () => onSelect(i),
+        right: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 36, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Align(alignment: Alignment.centerLeft, child: _Wordmark()),
+              const SizedBox(height: 48),
+              for (var i = 0; i < tabs.length; i++)
+                _RailTab(
+                  number: i + 1,
+                  label: tabs[i],
+                  active: i == index,
+                  onTap: () => onSelect(i),
+                ),
+              const Spacer(),
+              ListenableBuilder(
+                listenable: hub.lan,
+                builder: (context, _) {
+                  final lan = hub.lan;
+                  final where = lan.addresses.isEmpty
+                      ? 'Not on a network'
+                      : '${lan.addresses.first.address}:${lan.port}';
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Others see you as', style: TextStyle(color: p.muted, fontSize: 13)),
+                      const SizedBox(height: 6),
+                      Text(
+                        lan.identity.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(where, style: HlText.mono.copyWith(fontSize: 11, color: p.muted)),
+                    ],
+                  );
+                },
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -427,46 +499,45 @@ class _RailTabState extends State<_RailTab> {
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
+    final active = widget.active;
+    final color = active ? p.accent : p.text;
     return Semantics(
       button: true,
-      selected: widget.active,
+      selected: active,
       label: widget.label,
+      excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: widget.active || _hover ? p.raised : Colors.transparent,
-              border: Border(
-                left: BorderSide(
-                  color: widget.active ? p.accent : Colors.transparent,
-                  width: 4,
-                ),
-              ),
-            ),
+          child: SizedBox(
+            height: 40,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                CodeTag(
-                  widget.number.toString().padLeft(2, '0'),
-                  inverted: widget.active,
-                  size: 28,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
+                SizedBox(
+                  width: 28,
                   child: Text(
-                    widget.label.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: HlText.plate.copyWith(
-                      fontSize: 16,
-                      color: widget.active ? p.text : p.muted,
+                    widget.number.toString().padLeft(2, '0'),
+                    style: HlText.mono.copyWith(fontSize: 11, color: active ? p.accent : p.muted),
+                  ),
+                ),
+                Expanded(
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 150),
+                    style: TextStyle(
+                      fontFamily: HlFonts.body,
+                      fontSize: 17,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: color,
+                      decoration: _hover && !active ? TextDecoration.underline : TextDecoration.none,
+                      decorationColor: p.text,
                     ),
+                    child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
               ],
@@ -490,8 +561,8 @@ class _BottomBar extends StatelessWidget {
     final p = HlPalette.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: p.surface,
-        border: Border(top: BorderSide(color: p.line)),
+        color: p.base,
+        border: Border(top: BorderSide(color: p.rule)),
       ),
       child: SafeArea(
         top: false,
@@ -503,36 +574,37 @@ class _BottomBar extends StatelessWidget {
                   button: true,
                   selected: i == index,
                   label: tabs[i],
+                  excludeSemantics: true,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      height: 62,
-                      decoration: BoxDecoration(
-                        border: Border(
-                          top: BorderSide(
-                            color: i == index ? p.accent : Colors.transparent,
-                            width: 3,
-                          ),
-                        ),
-                      ),
-                      child: Column(
+                    child: SizedBox(
+                      height: 58,
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
                             (i + 1).toString().padLeft(2, '0'),
                             style: HlText.mono.copyWith(
-                              fontSize: 11,
+                              fontSize: 10,
                               color: i == index ? p.accent : p.muted,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            tabs[i].toUpperCase(),
-                            style: HlText.plate.copyWith(
-                              fontSize: 14,
-                              color: i == index ? p.text : p.muted,
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              tabs[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.fade,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontFamily: HlFonts.body,
+                                fontSize: 14,
+                                fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
+                                color: i == index ? p.accent : p.text,
+                              ),
                             ),
                           ),
                         ],

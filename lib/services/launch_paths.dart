@@ -49,12 +49,12 @@ Future<({int offered, int added})> loadPathsOntoRamp(
 /// Human-readable feedback for [loadPathsOntoRamp].
 String describeLoadedItems(int offered, int added) {
   if (added == 0) {
-    return 'Nothing new to load: already on the ramp, empty, or not readable.';
+    return 'Nothing new: already in your hand, empty, or not readable.';
   }
   if (added < offered) {
-    return 'Loaded $added of $offered. The rest were already loaded or could not be read.';
+    return 'Added $added of $offered. The rest were already in your hand or could not be read.';
   }
   return offered == 1
-      ? 'Loaded. Pick a device to send it.'
-      : 'Loaded $offered items. Pick a device to send them.';
+      ? 'In your hand. Pick a device to pass it.'
+      : '$offered items in your hand. Pick a device to pass them.';
 }
