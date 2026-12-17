@@ -50,7 +50,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (code == null) {
       setState(() {
         _rejected = text;
-        _note = 'That is not a Hyperlane code. Open Exit on the other device and scan the code there.';
+        _note = 'That is not a Hyperlane code. Open Catch on the other device and scan the code there.';
       });
       return;
     }
@@ -106,7 +106,7 @@ class _ScanScreenState extends State<ScanScreen> {
                             decoration: BoxDecoration(
                               color: HlPalette.asphalt.withValues(alpha: 0.7),
                               border: Border.all(color: HlPalette.signWhite, width: 1.5),
-                              borderRadius: const BorderRadius.all(Radius.circular(2)),
+                              borderRadius: BorderRadius.zero,
                             ),
                             child: const GlyphIcon(Glyph.back, size: 20, color: HlPalette.signWhite),
                           ),
@@ -114,8 +114,8 @@ class _ScanScreenState extends State<ScanScreen> {
                       ),
                       const SizedBox(width: 16),
                       Text(
-                        'SCAN CODE',
-                        style: HlText.sign.copyWith(fontSize: 28, color: HlPalette.signWhite),
+                        'Scan a code',
+                        style: HlText.display(28).copyWith(color: HlPalette.signWhite),
                       ),
                     ],
                   ),
@@ -135,7 +135,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         Text(
                           _busy
                               ? 'Reaching the other device...'
-                              : _note ?? 'Point the camera at the code under Exit > Direct address on the other device.',
+                              : _note ?? 'Point the camera at the code under Catch > Reach this device directly on the other device.',
                           style: const TextStyle(color: HlPalette.signWhite, fontSize: 14, height: 1.4),
                         ),
                         if (_busy) ...[

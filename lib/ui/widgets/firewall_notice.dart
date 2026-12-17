@@ -37,16 +37,16 @@ class FirewallNotice extends StatelessWidget {
         final String title;
         final String body;
         if (s.publicNetwork) {
-          title = 'THIS NETWORK IS SET TO PUBLIC';
+          title = 'This network is set to Public';
           body = 'Windows keeps Hyperlane closed on public networks, so other devices '
               'cannot see this PC or send files to it. On your home or office network, '
               'set it to Private in Windows Settings, then come back here.';
         } else if (s.blocked) {
-          title = 'WINDOWS FIREWALL BLOCKS HYPERLANE';
+          title = 'Windows Firewall blocks Hyperlane';
           body = 'Other devices cannot see this PC or send files to it. This usually '
               'happens when the first "allow access" prompt was cancelled.';
         } else {
-          title = 'WINDOWS FIREWALL HAS NOT ALLOWED HYPERLANE';
+          title = 'Windows Firewall has not allowed Hyperlane';
           body = 'Other devices cannot see this PC or send files to it until Hyperlane '
               'is allowed on this network.';
         }
@@ -80,7 +80,7 @@ class FirewallNotice extends StatelessWidget {
                         child: SignPlate(
                           onPressed: firewall.openNetworkSettings,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          child: const Center(child: Text('NETWORK SETTINGS')),
+                          child: const Center(child: Text('Network settings')),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -89,7 +89,7 @@ class FirewallNotice extends StatelessWidget {
                           style: PlateStyle.outline,
                           onPressed: () => _fix(context, includePublic: true),
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          child: const Center(child: Text('ALLOW ANYWAY')),
+                          child: const Center(child: Text('Allow anyway')),
                         ),
                       ),
                     ],
@@ -99,8 +99,8 @@ class FirewallNotice extends StatelessWidget {
                     onPressed: () => _fix(context),
                     child: const Row(
                       children: [
-                        Expanded(child: Text('ALLOW HYPERLANE')),
-                        Text('ADMIN', style: TextStyle(fontSize: 12, letterSpacing: 2)),
+                        Expanded(child: Text('Allow Hyperlane')),
+                        Text('Admin', style: TextStyle(fontSize: 12, letterSpacing: 2)),
                       ],
                     ),
                   ),

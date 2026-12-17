@@ -4,42 +4,57 @@ import 'palette.dart';
 
 /// Font families bundled in assets/fonts.
 abstract final class HlFonts {
-  static const display = 'BarlowCondensed';
-  static const body = 'Barlow';
+  static const display = 'InstrumentSans';
+  static const body = 'InstrumentSans';
   static const mono = 'JetBrainsMono';
 }
 
 /// Text styles shared across the app.
+///
+/// 2.0 sets everything in one family, Instrument Sans, in sentence case. Size
+/// and weight make the hierarchy; large numbers are tracked tight, like
+/// printed timetables, and always use tabular figures so they don't jitter.
 abstract final class HlText {
-  /// Big sign lettering: screen titles and the speed readout.
+  /// A large number or headline at [size]: tight tracking that grows with
+  /// the size.
+  static TextStyle display(double size, {FontWeight weight = FontWeight.w600}) => TextStyle(
+        fontFamily: HlFonts.display,
+        fontWeight: weight,
+        fontSize: size,
+        height: 0.95,
+        letterSpacing: -size * 0.045,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  /// Screen titles ("Around you").
   static const sign = TextStyle(
     fontFamily: HlFonts.display,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     fontSize: 40,
     height: 1.0,
-    letterSpacing: 0.5,
+    letterSpacing: -1.2,
     fontFeatures: [FontFeature.tabularFigures()],
   );
 
-  /// Condensed caps for labels on plates and tabs.
+  /// Names and button labels.
   static const plate = TextStyle(
     fontFamily: HlFonts.display,
     fontWeight: FontWeight.w600,
-    fontSize: 18,
-    height: 1.1,
-    letterSpacing: 1.2,
+    fontSize: 16,
+    height: 1.15,
+    letterSpacing: -0.1,
     fontFeatures: [FontFeature.tabularFigures()],
   );
 
-  /// Small condensed caps for section headers.
+  /// Small labels above values and section names ("In your hand").
   static const marker = TextStyle(
-    fontFamily: HlFonts.display,
-    fontWeight: FontWeight.w600,
+    fontFamily: HlFonts.body,
+    fontWeight: FontWeight.w500,
     fontSize: 13,
-    letterSpacing: 2.0,
+    height: 1.2,
   );
 
-  /// Technical values: IP, port, sizes, hashes.
+  /// Technical values: IP, port, sizes, hashes, row numbers.
   static const mono = TextStyle(
     fontFamily: HlFonts.mono,
     fontSize: 13,
@@ -62,9 +77,7 @@ ThemeData buildTheme(HlPalette p, Brightness brightness) {
     onSurface: p.text,
   );
 
-  const squareish = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(3)),
-  );
+  const squareish = RoundedRectangleBorder();
 
   return ThemeData(
     useMaterial3: true,
@@ -98,10 +111,7 @@ ThemeData buildTheme(HlPalette p, Brightness brightness) {
       behavior: SnackBarBehavior.floating,
     ),
     tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(
-        color: p.text,
-        borderRadius: const BorderRadius.all(Radius.circular(2)),
-      ),
+      decoration: BoxDecoration(color: p.text),
       textStyle: TextStyle(color: p.base, fontFamily: HlFonts.body),
     ),
     extensions: [p],

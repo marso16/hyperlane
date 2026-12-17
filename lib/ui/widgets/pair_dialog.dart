@@ -44,7 +44,7 @@ class _PairDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('PAIR', style: HlText.sign.copyWith(fontSize: 30, color: pal.text)),
+                Text('Pair', style: HlText.display(30).copyWith(color: pal.text)),
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -52,7 +52,7 @@ class _PairDialog extends StatelessWidget {
                     const SizedBox(width: 14),
                     Expanded(
                       child: Text(
-                        state.peer.name.toUpperCase(),
+                        state.peer.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: HlText.plate.copyWith(fontSize: 20, color: pal.text),
@@ -82,7 +82,7 @@ class _PairDialog extends StatelessWidget {
           const SizedBox(height: 14),
           Text('Reaching $name...', style: muted),
           const SizedBox(height: 22),
-          _close(context, false, 'CANCEL'),
+          _close(context, false, 'Cancel'),
         ];
       case PairStage.comparing:
         return [
@@ -106,14 +106,14 @@ class _PairDialog extends StatelessWidget {
                 child: SignPlate(
                   style: PlateStyle.outline,
                   onPressed: () => hub.answerPair(state.id, false),
-                  child: const Center(child: Text('NO MATCH')),
+                  child: const Center(child: Text('No match')),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: SignPlate(
                   onPressed: () => hub.answerPair(state.id, true),
-                  child: const Center(child: Text('MATCH')),
+                  child: const Center(child: Text('Match')),
                 ),
               ),
             ],
@@ -129,7 +129,7 @@ class _PairDialog extends StatelessWidget {
         ];
       case PairStage.paired:
         return [
-          Text('PAIRED', style: HlText.sign.copyWith(fontSize: 40, color: pal.accent)),
+          Text('Paired', style: HlText.display(40).copyWith(color: pal.accent)),
           const SizedBox(height: 10),
           Text(
             'You can let $name send files without asking: switch it on in Settings, '
@@ -137,13 +137,13 @@ class _PairDialog extends StatelessWidget {
             style: muted,
           ),
           const SizedBox(height: 22),
-          _close(context, true, 'DONE', primary: true),
+          _close(context, true, 'Done', primary: true),
         ];
       case PairStage.failed:
         return [
           EdgeNote(text: state.reason ?? 'Nothing was paired.'),
           const SizedBox(height: 22),
-          _close(context, false, 'CLOSE'),
+          _close(context, false, 'Close'),
         ];
     }
   }
@@ -167,7 +167,7 @@ class _CodeSign extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = HlPalette.of(context);
-    final style = HlText.sign.copyWith(fontSize: 54, letterSpacing: 6, color: dim ? pal.muted : pal.accent);
+    final style = HlText.display(54).copyWith(letterSpacing: 6, color: dim ? pal.muted : pal.accent);
     final first = code.length >= 3 ? code.substring(0, 3) : code;
     final second = code.length > 3 ? code.substring(3) : '';
     return Semantics(

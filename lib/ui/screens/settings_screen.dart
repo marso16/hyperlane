@@ -68,10 +68,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       listenable: Listenable.merge([widget.lan, _s]),
       builder: (context, _) => ScreenFrame(
         title: 'Settings',
-        caption: 'Tune the lane.',
+        caption: 'Name, folder, lanes and look.',
         children: [
           const SectionMarker('Device'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           _Row(
             label: 'Name',
             hint: 'How other devices see this one.',
@@ -87,13 +87,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               mono: true,
               onTap: _desktop ? _pickFolder : null,
               trailing: _desktop && _s.saveDir != null
-                  ? _SmallAction(label: 'RESET', onTap: () => _s.setSaveDir(null))
+                  ? _SmallAction(label: 'Reset', onTap: () => _s.setSaveDir(null))
                   : null,
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           const SectionMarker('Transfer'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           _Row(
             label: 'Parallel lanes',
             hint: 'Connections per transfer. 4 suits most networks.',
@@ -106,22 +106,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           _Row(label: 'Port', value: '${widget.lan.port}', mono: true),
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           const SectionMarker('Paired devices'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           if (_s.formerlyTrusted.isNotEmpty)
             _Row(
               label: 'Pair again: ${_s.formerlyTrusted.join(', ')}',
               hint: 'This version recognises devices by their keys, so devices trusted '
-                  'in 1.0 need pairing once. Use PAIR in Nearby on the On-ramp.',
+                  'in 1.0 need pairing once. Use "Pair first" on Pass.',
               value: '',
-              trailing: _SmallAction(label: 'GOT IT', onTap: _s.dismissFormerlyTrusted),
+              trailing: _SmallAction(label: 'Got it', onTap: _s.dismissFormerlyTrusted),
             ),
           if (_s.paired.isEmpty)
             const _Row(
               label: 'None yet',
-              hint: 'Pair your own devices with PAIR in Nearby: both screens show a '
-                  'code to compare. Paired devices can send without asking.',
+              hint: 'Pair your own devices with "Pair first" on Pass: both screens show a '
+                  'code to compare. Paired devices can pass to you without asking.',
               value: '',
             )
           else ...[
@@ -138,28 +138,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'Every transfer is encrypted. Pairing adds proof that a device is the one '
-                'you paired: nothing else can use its name or send as it.',
+                'you paired: nothing else can use its name or pass as it.',
                 style: TextStyle(color: HlPalette.of(context).muted, fontSize: 13, height: 1.4),
               ),
             ),
           ],
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           const SectionMarker('Look'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           _ThemeSwitch(value: _s.themeMode, onChanged: _s.setThemeMode),
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           const SectionMarker('Updates'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           UpdatesSection(controller: widget.updates),
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           const SectionMarker('Support Hyperlane'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Text(
             'Hyperlane is free, with no ads and no tracking. If it saves you time, '
             'a donation helps keep it going.',
             style: TextStyle(color: HlPalette.of(context).muted, fontSize: 13.5, height: 1.45),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           for (final d in donationAddresses) _DonationPanel(donation: d),
         ],
       ),
@@ -193,19 +193,19 @@ class _Row extends StatelessWidget {
     // Long values (folder paths) go on their own line under the label.
     final below = value.length > 24;
     final row = Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      color: p.surface,
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: TextStyle(color: p.text, fontSize: 15)),
+                Text(label, style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w600)),
                 if (hint != null) ...[
                   const SizedBox(height: 2),
-                  Text(hint!, style: TextStyle(color: p.muted, fontSize: 12.5)),
+                  Text(hint!, style: TextStyle(color: p.muted, fontSize: 13, height: 1.35)),
                 ],
                 if (below) ...[
                   const SizedBox(height: 4),
@@ -251,14 +251,17 @@ class _SmallAction extends StatelessWidget {
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              border: Border.all(color: p.line, width: 1.5),
-              borderRadius: const BorderRadius.all(Radius.circular(2)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40, minWidth: 40),
+            child: Align(
+              widthFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(label, style: TextStyle(color: p.accent, fontSize: 14, fontWeight: FontWeight.w600)),
+              ),
             ),
-            child: Text(label, style: HlText.marker.copyWith(color: p.text, fontSize: 12)),
           ),
         ),
       ),
@@ -292,8 +295,7 @@ class _Stepper extends StatelessWidget {
                 height: 36,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  border: Border.all(color: enabled ? p.line : p.line.withValues(alpha: 0.4), width: 1.5),
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+                  border: Border.all(color: enabled ? p.rule : p.line),
                 ),
                 child: GlyphIcon(g, size: 14, color: enabled ? p.text : p.muted.withValues(alpha: 0.4)),
               ),
@@ -309,7 +311,7 @@ class _Stepper extends StatelessWidget {
           child: Text(
             '$value',
             textAlign: TextAlign.center,
-            style: HlText.sign.copyWith(fontSize: 26, color: p.text),
+            style: HlText.display(28).copyWith(color: p.text),
           ),
         ),
         button(Glyph.plus, 'More lanes', value + 1, value < max),
@@ -318,8 +320,8 @@ class _Stepper extends StatelessWidget {
   }
 }
 
-/// Three-way segmented switch made of flat rectangular segments with an
-/// amber bar under the active one (no pills, no circles).
+/// Dark, Light or System, as three words; the chosen one is blue and
+/// underlined.
 class _ThemeSwitch extends StatelessWidget {
   const _ThemeSwitch({required this.value, required this.onChanged});
 
@@ -328,44 +330,72 @@ class _ThemeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: _Words<ThemeMode>(
+        value: value,
+        onChanged: onChanged,
+        options: const [
+          (ThemeMode.dark, 'Dark'),
+          (ThemeMode.light, 'Light'),
+          (ThemeMode.system, 'System'),
+        ],
+        size: 22,
+      ),
+    );
+  }
+}
+
+/// A choice of one from a few words, set in a row.
+class _Words<T> extends StatelessWidget {
+  const _Words({required this.value, required this.onChanged, required this.options, this.size = 15});
+
+  final T value;
+  final ValueChanged<T> onChanged;
+  final List<(T, String)> options;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
     final p = HlPalette.of(context);
-    const options = [
-      (ThemeMode.dark, 'ASPHALT'),
-      (ThemeMode.light, 'CONCRETE'),
-      (ThemeMode.system, 'SYSTEM'),
-    ];
-    return Row(
+    return Wrap(
+      spacing: size * 1.2,
       children: [
-        for (final (mode, label) in options)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: mode == value,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: () => onChanged(mode),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    margin: const EdgeInsets.only(right: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    decoration: BoxDecoration(
-                      color: mode == value ? p.raised : p.surface,
-                      border: Border(
-                        bottom: BorderSide(
-                          color: mode == value ? p.accent : Colors.transparent,
-                          width: 3,
+        for (final (v, label) in options)
+          Semantics(
+            button: true,
+            selected: v == value,
+            label: label,
+            excludeSemantics: true,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(v),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: size,
+                          fontWeight: v == value ? FontWeight.w600 : FontWeight.w500,
+                          letterSpacing: size > 18 ? -size * 0.02 : 0,
+                          color: v == value ? p.accent : p.muted,
                         ),
                       ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      label,
-                      style: HlText.plate.copyWith(
-                        fontSize: 15,
-                        color: mode == value ? p.text : p.muted,
+                      const SizedBox(height: 4),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        height: 2,
+                        width: v == value ? size * 1.4 : 0,
+                        color: p.accent,
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -409,18 +439,13 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
     final border = OutlineInputBorder(
-      borderRadius: const BorderRadius.all(Radius.circular(2)),
-      borderSide: BorderSide(color: p.line, width: 1.5),
+      borderRadius: BorderRadius.zero,
+      borderSide: BorderSide(color: p.rule),
     );
     return Dialog(
       backgroundColor: p.surface,
       insetPadding: const EdgeInsets.all(20),
-      shape: const BeveledRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topRight: Radius.circular(16),
-          bottomLeft: Radius.circular(16),
-        ),
-      ),
+      shape: const RoundedRectangleBorder(),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: Padding(
@@ -429,10 +454,10 @@ class _NameDialogState extends State<_NameDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('DEVICE NAME', style: HlText.sign.copyWith(fontSize: 28, color: p.text)),
+              Text('Device name', style: HlText.display(28).copyWith(color: p.text)),
               const SizedBox(height: 8),
               Text(
-                'Shown in the Nearby list on other devices.',
+                'Shown under Around you on other devices.',
                 style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
               ),
               const SizedBox(height: 18),
@@ -457,7 +482,7 @@ class _NameDialogState extends State<_NameDialog> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: _SmallAction(
-                    label: 'USE THE DEVICE NAME',
+                    label: 'Use the device name',
                     onTap: () => Navigator.of(context).pop(const _NameResult(null)),
                   ),
                 ),
@@ -469,14 +494,14 @@ class _NameDialogState extends State<_NameDialog> {
                     child: SignPlate(
                       style: PlateStyle.outline,
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Center(child: Text('CANCEL')),
+                      child: const Center(child: Text('Cancel')),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: SignPlate(
                       onPressed: _save,
-                      child: const Center(child: Text('SAVE')),
+                      child: const Center(child: Text('Save')),
                     ),
                   ),
                 ],
@@ -516,9 +541,8 @@ class _DonationPanelState extends State<_DonationPanel> {
     final p = HlPalette.of(context);
     final d = widget.donation;
     return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-      color: p.surface,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -527,20 +551,20 @@ class _DonationPanelState extends State<_DonationPanel> {
               Expanded(
                 child: Text.rich(
                   TextSpan(children: [
-                    TextSpan(text: d.coin.toUpperCase(), style: HlText.plate.copyWith(fontSize: 16, color: p.text)),
-                    TextSpan(text: '   ${d.network.toUpperCase()}', style: HlText.marker.copyWith(color: p.accent)),
+                    TextSpan(text: d.coin, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
+                    TextSpan(text: '  on ${d.network}', style: TextStyle(fontSize: 14, color: p.muted)),
                   ]),
                 ),
               ),
-              _SmallAction(label: 'COPY', onTap: _copy),
+              _SmallAction(label: 'Copy', onTap: _copy),
               const SizedBox(width: 8),
-              _SmallAction(label: _qr ? 'HIDE' : 'QR', onTap: () => setState(() => _qr = !_qr)),
+              _SmallAction(label: _qr ? 'Hide' : 'QR', onTap: () => setState(() => _qr = !_qr)),
             ],
           ),
           const SizedBox(height: 6),
           SelectableText(d.address, style: HlText.mono.copyWith(color: p.muted, fontSize: 12.5)),
           if (_qr) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
             QrPlate(data: d.address, size: 168, label: 'QR code of the ${d.coin} donation address'),
             const SizedBox(height: 8),
             Text(
@@ -601,9 +625,8 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
     return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      color: p.surface,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -620,7 +643,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 15)),
+                                  Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w600)),
                                   const SizedBox(height: 2),
                                   Text(
                                     _ruleLabel(_rule),
@@ -641,7 +664,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                           children: [
                             PlateToggle(value: widget.device.autoAccept, onChanged: widget.onAutoAcceptChanged),
                             const SizedBox(width: 10),
-                            _SmallAction(label: 'UNPAIR', onTap: widget.onUnpair),
+                            _SmallAction(label: 'Unpair', onTap: widget.onUnpair),
                           ],
                         ),
                       ],
@@ -652,7 +675,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 15)),
+                              Text(widget.device.name, style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w600)),
                               const SizedBox(height: 2),
                               Text(
                                 _ruleLabel(_rule),
@@ -668,7 +691,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                         const SizedBox(width: 10),
                         PlateToggle(value: widget.device.autoAccept, onChanged: widget.onAutoAcceptChanged),
                         const SizedBox(width: 10),
-                        _SmallAction(label: 'UNPAIR', onTap: widget.onUnpair),
+                        _SmallAction(label: 'Unpair', onTap: widget.onUnpair),
                       ],
                     );
             },
@@ -678,7 +701,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
             children: [
               SizedBox(
                 width: 80,
-                child: Text('FOLDER', style: HlText.marker.copyWith(color: p.muted, fontSize: 12)),
+                child: Text('Folder', style: TextStyle(color: p.muted, fontSize: 13)),
               ),
               Expanded(
                 child: _editingFolder
@@ -693,8 +716,8 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                                 hintText: 'Default (Downloads/Hyperlane)',
                                 hintStyle: TextStyle(color: p.muted, fontSize: 13),
                                 border: OutlineInputBorder(
-                                  borderRadius: const BorderRadius.all(Radius.circular(2)),
-                                  borderSide: BorderSide(color: p.line, width: 1.5),
+                                  borderRadius: BorderRadius.zero,
+                                  borderSide: BorderSide(color: p.rule),
                                 ),
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                               ),
@@ -702,9 +725,9 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          _SmallAction(label: 'SAVE', onTap: _saveFolder),
+                          _SmallAction(label: 'Save', onTap: _saveFolder),
                           const SizedBox(width: 4),
-                          _SmallAction(label: 'CANCEL', onTap: _cancelFolder),
+                          _SmallAction(label: 'Cancel', onTap: _cancelFolder),
                         ],
                       )
                     : Row(
@@ -717,7 +740,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          _SmallAction(label: _folder != null ? 'CLEAR' : 'SET', onTap: _editFolder),
+                          _SmallAction(label: _folder != null ? 'Clear' : 'Set', onTap: _editFolder),
                         ],
                       ),
               ),
@@ -763,7 +786,7 @@ class _PairedDeviceRowState extends State<_PairedDeviceRow> {
   }
 }
 
-/// Three-way segmented control for accept rules.
+/// Always, Media or Ask, for one paired device.
 class _RuleSegmented extends StatelessWidget {
   const _RuleSegmented({required this.value, required this.onChanged});
   final AcceptRule value;
@@ -771,52 +794,13 @@ class _RuleSegmented extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = HlPalette.of(context);
-    const options = [
-      (AcceptRule.always, 'ALWAYS'),
-      (AcceptRule.mediaOnly, 'MEDIA'),
-      (AcceptRule.ask, 'ASK'),
-    ];
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < options.length; i++) ...[
-          Flexible(
-            fit: FlexFit.loose,
-            child: Semantics(
-              button: true,
-              selected: options[i].$1 == value,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: () => onChanged(options[i].$1),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    margin: EdgeInsets.only(right: i < options.length - 1 ? 2 : 0),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: options[i].$1 == value ? p.raised : p.surface,
-                      border: Border(
-                        bottom: BorderSide(
-                          color: options[i].$1 == value ? p.accent : Colors.transparent,
-                          width: 3,
-                        ),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      options[i].$2,
-                      style: HlText.marker.copyWith(
-                        fontSize: 11,
-                        color: options[i].$1 == value ? p.text : p.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+    return _Words<AcceptRule>(
+      value: value,
+      onChanged: onChanged,
+      options: const [
+        (AcceptRule.always, 'Always'),
+        (AcceptRule.mediaOnly, 'Media'),
+        (AcceptRule.ask, 'Ask'),
       ],
     );
   }

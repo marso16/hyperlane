@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0: pass
+
+- **A new look for every screen.** Hyperlane is redesigned around one gesture: what you want to send is "in your hand", and you pass it to a device around you. Plain type on paper-white or ink-black, one ultramarine blue, and the speed shown large enough to read from across the room.
+- **Pass and Catch:** the send and receive screens are now called Pass and Catch, and the Logbook is now the Log. Around you lists nearby devices as large rows. Tap one to pass it what is in your hand, or drag your hand onto it, with a mouse or a finger.
+- **Drop straight onto a device (desktop):** files dragged in from the file manager can be dropped onto a device row to pass them at once. A blue strip says where they will go. Ctrl O (Cmd O on a Mac) adds files.
+- **Pass to several** is now easy to find: a link under the devices, or a long press on one.
+- **Incoming offers take over the screen** in blue, with the sender, the files and their total size, so they are hard to miss and easy to answer.
+- **In transit:** the speed fills the screen, each parallel lane is drawn as a moving line, and on phones the screen fills with blue as the transfer progresses.
+- **Light and dark themes,** both built from the same few colours. Every animation stops when the device asks for reduced motion.
+- **Works with every device on Hyperlane 1.1 or later:** the transfer protocol does not change.
+- **macOS:** no `.dmg` for this release. Macs stay on 1.3.0 for now.
+
+## 1.4.0: off the grid
+
+- **No router needed (Android):** Exit can open a local-only Wi-Fi hotspot, with no internet, and show its name and password as a QR code. Another phone scans it and joins; a Windows PC joins from its Wi-Fi list. The devices then find each other as usual, and every transfer stays encrypted.
+- **Needs Android 10 or later** to host or join this way. Android asks for the location permission (up to Android 12) or "Nearby devices" (Android 13 and later) before it opens a hotspot; Hyperlane never reads your location.
+- **macOS:** no `.dmg` for this release. Macs stay on 1.3.0 for now.
+
 ## 1.3.0: more desktops
 
 - **Linux:** AppImage (`hyperlane-linux-x64.AppImage`) and `.deb` (`hyperlane-linux-x64.deb`) builds with desktop integration, drag and drop, and in-app updates.

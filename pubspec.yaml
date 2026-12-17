@@ -32,22 +32,16 @@ flutter:
   uses-material-design: true
 
   fonts:
-    - family: BarlowCondensed
+    - family: InstrumentSans
       fonts:
-        - asset: assets/fonts/BarlowCondensed-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/BarlowCondensed-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/BarlowCondensed-Bold.ttf
-          weight: 700
-    - family: Barlow
-      fonts:
-        - asset: assets/fonts/Barlow-Regular.ttf
+        - asset: assets/fonts/InstrumentSans-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Barlow-Medium.ttf
+        - asset: assets/fonts/InstrumentSans-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Barlow-SemiBold.ttf
+        - asset: assets/fonts/InstrumentSans-SemiBold.ttf
           weight: 600
+        - asset: assets/fonts/InstrumentSans-Bold.ttf
+          weight: 700
     - family: JetBrainsMono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Variable.ttf

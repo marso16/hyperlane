@@ -6,134 +6,165 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import 'glyphs.dart';
 import 'lane_marking.dart';
-import 'markers.dart';
-import 'sign_plate.dart';
 
-/// The big speed readout, drawn like a speed-limit sign: a light plate with
-/// an inset border, a small caption on top and the number in sign lettering.
+/// The speed as one very large number with its unit beside it, such as
+/// `83.4 MB/s`. The number does not jump in width as it changes.
 class SpeedSign extends StatelessWidget {
-  const SpeedSign({super.key, required this.caption, required this.bytesPerSecond});
+  const SpeedSign({
+    super.key,
+    required this.caption,
+    required this.bytesPerSecond,
+    this.size = 200,
+    this.color,
+  });
 
-  /// `SPEED` while rolling, `AVERAGE` when finished.
+  /// Read out to screen readers, such as `Speed` or `Average`.
   final String caption;
   final double bytesPerSecond;
+
+  /// Height of the number in logical pixels.
+  final double size;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
+    final c = color ?? p.text;
     final (value, unit) = bytesPerSecond > 0 ? splitBytes(bytesPerSecond) : ('0', 'MB');
     return Semantics(
       label: '$caption $value $unit per second',
       excludeSemantics: true,
-      child: Container(
-        width: 190,
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: p.text,
-          borderRadius: const BorderRadius.all(Radius.circular(6)),
-        ),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-          decoration: BoxDecoration(
-            border: Border.all(color: p.base, width: 3),
-            borderRadius: const BorderRadius.all(Radius.circular(3)),
-          ),
-          child: Column(
-            children: [
-              Text(caption, style: HlText.plate.copyWith(color: p.base, fontSize: 18, letterSpacing: 3)),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  value,
-                  style: HlText.sign.copyWith(color: p.base, fontSize: 76, height: 1.05),
-                ),
-              ),
-              Text('$unit/S', style: HlText.plate.copyWith(color: p.base, fontSize: 18, letterSpacing: 2)),
-            ],
-          ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.bottomLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(value, style: HlText.display(size).copyWith(color: c, height: 0.8, letterSpacing: -size * 0.06)),
+            SizedBox(width: size * 0.07),
+            Padding(
+              padding: EdgeInsets.only(bottom: size * 0.03),
+              child: Text('$unit/s', style: HlText.display(size * 0.14).copyWith(color: c)),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Short status label and color for a transfer stage.
+/// Short status words and colour for a transfer stage.
 (String, Color) stageLabel(Transfer t, HlPalette p) => switch (t.stage) {
-      TransferStage.waiting => (t.sending ? 'WAITING FOR ${t.peer.name.toUpperCase()}' : 'GETTING READY', p.accent),
-      TransferStage.rolling => (t.sending ? 'SENDING' : 'RECEIVING', p.accent),
-      TransferStage.reconnecting => ('RECONNECTING', p.accent),
-      TransferStage.interrupted => ('CONNECTION LOST', p.error),
-      TransferStage.done => (t.sending ? 'DELIVERED' : 'RECEIVED', p.success),
-      TransferStage.declined => ('DECLINED', p.error),
-      TransferStage.cancelled => ('CANCELLED', p.error),
-      TransferStage.failed => ('FAILED', p.error),
+      TransferStage.waiting => (t.sending ? 'Waiting for ${t.peer.name}' : 'Getting ready', p.accent),
+      TransferStage.rolling => (t.sending ? 'Passing' : 'Catching', p.accent),
+      TransferStage.reconnecting => ('Reconnecting', p.accent),
+      TransferStage.interrupted => ('Connection lost', p.error),
+      TransferStage.done => (t.sending ? 'Delivered' : 'Caught', p.success),
+      TransferStage.declined => ('Declined', p.error),
+      TransferStage.cancelled => ('Cancelled', p.error),
+      TransferStage.failed => ('Failed', p.error),
     };
 
-/// A transfer in a list: direction tag, peer, a thin lane and the numbers.
-/// Tapping it opens the full In transit screen.
-class TransferStrip extends StatelessWidget {
+/// A transfer in a list: to or from whom, the numbers, its stage and a thin
+/// line of progress along the bottom. Tapping it opens In transit.
+class TransferStrip extends StatefulWidget {
   const TransferStrip({super.key, required this.transfer, required this.onOpen});
 
   final Transfer transfer;
   final VoidCallback onOpen;
 
   @override
+  State<TransferStrip> createState() => _TransferStripState();
+}
+
+class _TransferStripState extends State<TransferStrip> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: transfer,
+      listenable: widget.transfer,
       builder: (context, _) {
         final p = HlPalette.of(context);
-        final t = transfer;
+        final t = widget.transfer;
         final (label, color) = stageLabel(t, p);
         final numbers = t.stage == TransferStage.rolling && t.speed > 0
-            ? '${formatBytes(t.bytes)} / ${formatBytes(t.totalBytes)} · ${formatBytes(t.speed)}/S'
-            : '${fileCount(t.files.length)} · ${formatBytes(t.totalBytes)}';
-        return SignPlate(
-          style: PlateStyle.panel,
-          chamfer: 10,
-          onPressed: onOpen,
-          semanticLabel: '${t.sending ? 'Sending to' : 'Receiving from'} ${t.peer.name}',
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CodeTag(t.sending ? 'OUT' : 'IN', size: 34, inverted: t.active),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            ? '${formatBytes(t.bytes)} of ${formatBytes(t.totalBytes)}, ${formatBytes(t.speed)}/s'
+            : '${fileCount(t.files.length)}, ${formatBytes(t.totalBytes)}';
+        return Semantics(
+          button: true,
+          label: '${t.sending ? 'Passing to' : 'Catching from'} ${t.peer.name}, $label',
+          excludeSemantics: true,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _hover = true),
+            onExit: (_) => setState(() => _hover = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onOpen,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                color: _hover ? p.raised : Colors.transparent,
+                padding: const EdgeInsets.fromLTRB(0, 12, 0, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
                       children: [
-                        Text(
-                          t.peer.name.toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: HlText.plate.copyWith(fontSize: 17, color: p.text),
+                        SizedBox(
+                          width: 44,
+                          child: Text(t.sending ? 'To' : 'From', style: TextStyle(color: p.muted, fontSize: 13)),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          numbers,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: HlText.mono.copyWith(fontSize: 12, color: p.muted),
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t.peer.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.text, fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: -0.3),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                numbers,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: HlText.mono.copyWith(fontSize: 12, color: p.muted),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 10),
+                        Container(width: 8, height: 8, color: color),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 2,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        GlyphIcon(Glyph.arrow, size: 16, color: p.muted),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(label.split(' ').first, style: HlText.marker.copyWith(color: color)),
-                  const SizedBox(width: 10),
-                  GlyphIcon(Glyph.arrow, size: 18, color: p.muted),
-                ],
+                    const SizedBox(height: 12),
+                    LaneProgress(
+                      value: t.progress,
+                      height: 2,
+                      color: t.stage == TransferStage.done ? p.success : (t.active ? p.accent : p.error),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              LaneProgress(
-                value: t.progress,
-                height: 4,
-                color: t.stage == TransferStage.done ? p.success : (t.active ? p.accent : p.error),
-              ),
-            ],
+            ),
           ),
         );
       },
@@ -141,13 +172,13 @@ class TransferStrip extends StatelessWidget {
   }
 }
 
-/// A left-edged notice block, for warnings and errors.
+/// A notice set off by a short bar on its left, for warnings and errors.
 class EdgeNote extends StatelessWidget {
   const EdgeNote({super.key, required this.text, this.color});
 
   final String text;
 
-  /// Edge color; defaults to the error red.
+  /// Edge colour; defaults to the error red.
   final Color? color;
 
   @override
@@ -155,10 +186,10 @@ class EdgeNote extends StatelessWidget {
     final p = HlPalette.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: p.surface,
-        border: Border(left: BorderSide(color: color ?? p.error, width: 4)),
+        border: Border(left: BorderSide(color: color ?? p.error, width: 3)),
       ),
       child: Text(text, style: TextStyle(color: p.text, fontSize: 14, height: 1.4)),
     );

@@ -150,7 +150,7 @@ class _HotspotScreenState extends State<HotspotScreen> {
           Text(
             'On the other device, open Wi-Fi settings and join this network, '
             'or scan this code. Once both devices are on it, they appear in '
-            'Nearby as usual. All transfers stay encrypted.',
+            'Around you as usual. All transfers stay encrypted.',
             style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
           ),
           const SizedBox(height: 28),
@@ -158,7 +158,7 @@ class _HotspotScreenState extends State<HotspotScreen> {
             onPressed: _busy ? null : _stop,
             child: const Row(
               children: [
-                Expanded(child: Text('STOP HOTSPOT')),
+                Expanded(child: Text('Stop the hotspot')),
                 GlyphIcon(Glyph.cross, size: 20),
               ],
             ),
@@ -180,7 +180,7 @@ class _HotspotScreenState extends State<HotspotScreen> {
             onPressed: _busy ? null : _create,
             child: const Row(
               children: [
-                Expanded(child: Text('CREATE HOTSPOT')),
+                Expanded(child: Text('Make the hotspot')),
                 GlyphIcon(Glyph.plus, size: 20),
               ],
             ),

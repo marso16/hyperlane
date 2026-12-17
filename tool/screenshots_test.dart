@@ -29,13 +29,12 @@ import 'package:hyperlane/ui/screens/onramp_screen.dart';
 
 import '../test/widget_test.dart' show FakeEngine, device, idleHub;
 
-const _out = 'docs/screenshots';
+final _out = Platform.environment['SHOT_DIR'] ?? 'docs/screenshots';
 final _frame = GlobalKey();
 
 Future<void> _loadFonts() async {
   const families = {
-    'BarlowCondensed': ['BarlowCondensed-Medium', 'BarlowCondensed-SemiBold', 'BarlowCondensed-Bold'],
-    'Barlow': ['Barlow-Regular', 'Barlow-Medium', 'Barlow-SemiBold'],
+    'InstrumentSans': ['InstrumentSans-Regular', 'InstrumentSans-Medium', 'InstrumentSans-SemiBold', 'InstrumentSans-Bold'],
     'JetBrainsMono': ['JetBrainsMono-Variable'],
   };
   for (final e in families.entries) {
@@ -173,7 +172,7 @@ Future<void> _desktop(WidgetTester tester) async {
   await _pumpApp(tester, hub);
   await _shot(tester, 'desktop-onramp');
 
-  await tester.tap(find.text('PIXEL 8'));
+  await tester.tap(find.text('Pixel 8'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   final id = engine.commands.whereType<StartSend>().single.id;
@@ -183,7 +182,7 @@ Future<void> _desktop(WidgetTester tester) async {
   tester.state<NavigatorState>(find.byType(Navigator).first).pop();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
-  await tester.tap(find.text('EXIT').last);
+  await tester.tap(find.text('Catch').last);
   await _shot(tester, 'desktop-exit');
 }
 
@@ -229,10 +228,10 @@ Future<void> _android(WidgetTester tester) async {
     ),
   );
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 1200));
   await _shot(tester, 'android-incoming');
 
-  await tester.tap(find.text('ACCEPT'));
+  await tester.tap(find.text('Catch it'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   await _roll(
