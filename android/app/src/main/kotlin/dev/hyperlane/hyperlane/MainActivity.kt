@@ -201,7 +201,7 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        hotspotService = HotspotService(context)
+        hotspotService = HotspotService(this)
         hotspotService?.attachTo(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/platform")
@@ -391,6 +391,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (hotspotService?.onPermissionResult(requestCode) == true) return
         if (requestCode == STORAGE_REQUEST) {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED

@@ -8,6 +8,18 @@
     <!-- Lets the phone open a local-only hotspot so another device can join it
          without a router, then talk to Hyperlane over plain LAN discovery. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Android asks for location (up to 12) or "Nearby devices" (13 and
+         later) before it opens a hotspot. Hyperlane never reads a location. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Saving received files to Download/Hyperlane. Only Android 8 to 10

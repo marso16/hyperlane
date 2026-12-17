@@ -26,7 +26,12 @@ class HotspotService {
 
   /// Opens a local-only hotspot and returns its [ssid] and [password].
   Future<({String ssid, String password})> start() async {
-    final result = await _ch.invokeMethod<Map<dynamic, dynamic>>('startHotspot');
+    final Map<dynamic, dynamic>? result;
+    try {
+      result = await _ch.invokeMethod<Map<dynamic, dynamic>>('startHotspot');
+    } on PlatformException catch (e) {
+      throw HotspotError(e.message ?? 'Could not start the hotspot.');
+    }
     if (result == null) {
       throw const HotspotError('Could not start the hotspot.');
     }
@@ -48,12 +53,13 @@ class HotspotService {
   }
 
   /// Asks Android to join [ssid] with [password]. On Android 10+ this opens the
-  /// system dialog that lets the user confirm joining the network.
+  /// system dialog that lets the user confirm joining the network, and
+  /// completes once the phone is on it. Throws [HotspotError] if it is not.
   Future<void> joinNetwork(String ssid, String password) async {
     try {
       await _ch.invokeMethod('joinNetwork', {'ssid': ssid, 'password': password});
-    } on PlatformException {
-      // Let the caller surface its own message.
+    } on PlatformException catch (e) {
+      throw HotspotError(e.message ?? 'Could not join $ssid.');
     }
   }
 }
