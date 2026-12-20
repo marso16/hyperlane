@@ -10,7 +10,7 @@
 - **In transit:** the speed fills the screen, each parallel lane is drawn as a moving line, and on phones the screen fills with blue as the transfer progresses.
 - **Light and dark themes,** both built from the same few colours. Every animation stops when the device asks for reduced motion.
 - **Works with every device on Hyperlane 1.1 or later:** the transfer protocol does not change.
-- **macOS:** no `.dmg` for this release. Macs stay on 1.3.0 for now.
+- **macOS:** the universal `.dmg` is back, built for this release after the others.
 
 ## 1.4.0: off the grid
 
