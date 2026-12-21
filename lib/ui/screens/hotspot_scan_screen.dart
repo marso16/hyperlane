@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
+import '../widgets/pressable.dart';
 
 /// Scans a hotspot code shown by another device's Exit screen and joins that
 /// Wi-Fi network. Once joined, normal LAN discovery finds the host.
@@ -91,8 +92,7 @@ class _HotspotScanScreenState extends State<HotspotScanScreen> {
                       Semantics(
                         button: true,
                         label: 'Back',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        child: Pressable(
                           onTap: () => Navigator.of(context).pop(),
                           child: Container(
                             width: 44,

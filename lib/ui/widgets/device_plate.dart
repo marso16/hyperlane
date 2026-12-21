@@ -4,6 +4,7 @@ import '../../core/discovery.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import 'glyphs.dart';
+import 'pressable.dart';
 
 /// The word for an OS code from discovery.
 String osName(String code) => switch (code) {
@@ -12,6 +13,7 @@ String osName(String code) => switch (code) {
       'LNX' || 'LIN' => 'Linux',
       'MAC' => 'macOS',
       'IOS' => 'iPhone',
+      'WEB' => 'Browser',
       _ => code,
     };
 
@@ -25,6 +27,7 @@ class DevicePlate extends StatefulWidget {
     super.key,
     required this.device,
     required this.onTap,
+    this.autofocus = false,
     this.index,
     this.paired = false,
     this.onPair,
@@ -38,6 +41,9 @@ class DevicePlate extends StatefulWidget {
 
   final DiscoveredDevice device;
   final VoidCallback onTap;
+
+  /// Take the keyboard focus when shown (the first row on a TV).
+  final bool autofocus;
 
   /// 1-based position in the list, shown as `01`.
   final int? index;
@@ -178,7 +184,7 @@ class _DevicePlateState extends State<DevicePlate> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: row),
+        child: Pressable(onTap: onTap, autofocus: widget.autofocus, child: row),
       ),
     );
   }
@@ -200,8 +206,7 @@ class _PairAction extends StatelessWidget {
       excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: onPair,
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),

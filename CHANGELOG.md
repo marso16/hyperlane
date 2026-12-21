@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0: big screen, no app
+
+- **Android TV:** Hyperlane appears on the TV home screen with its own banner, and every screen works with the remote. The arrows move between buttons, rows and tabs, and OK presses them. A blue frame shows where you are, only when moving by keys, never on touch. When files arrive, **Catch it** is already selected.
+- **TVs without a file picker:** the buttons that need one are hidden, with a note. Catching works as usual, and files shared to Hyperlane from other apps can still be passed.
+- **No app needed:** **Catch > Open a page for a browser** (or **Pass > Pass to a browser**) opens a page on your network, with an address and a QR code. Any phone or computer that opens it in a browser can download what is in your hand, one file or everything as a zip, and pass you files. You still choose **Catch it** or **Not now**, and they show in transit and in the Log like any other transfer. Either direction can be switched off, and the page closes when you close it or Hyperlane.
+- **The page is local and plain HTTP:** its address carries a one-time code, nothing goes through the internet, and it says on the page that the app is faster.
+- **Keyboard:** on Windows, macOS and Linux every control can be reached with Tab and the arrows, and pressed with Enter or Space.
+- **macOS:** no `.dmg` for this release. Macs stay on 2.0.0 for now.
+
 ## 2.0.0: pass
 
 - **A new look for every screen.** Hyperlane is redesigned around one gesture: what you want to send is "in your hand", and you pass it to a device around you. Plain type on paper-white or ink-black, one ultramarine blue, and the speed shown large enough to read from across the room.

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import 'pressable.dart';
 
 /// How a [SignPlate] is painted.
 enum PlateStyle {
@@ -96,8 +97,7 @@ class _SignPlateState extends State<SignPlate> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTapDown: (_) => setState(() => _down = true),
           onTapCancel: () => setState(() => _down = false),
           onTapUp: (_) => setState(() => _down = false),

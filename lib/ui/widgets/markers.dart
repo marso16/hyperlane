@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import 'pressable.dart';
 
 /// A section name in small type, with an optional value on the right and a
 /// one-pixel rule underneath, like the heading of a printed table.
@@ -130,9 +131,13 @@ class ActionLine extends StatefulWidget {
     this.detail,
     this.trailing,
     this.accent = false,
+    this.autofocus = false,
   });
 
   final String label;
+
+  /// Take the keyboard focus when shown.
+  final bool autofocus;
 
   /// A quieter line under the label.
   final String? detail;
@@ -163,9 +168,9 @@ class _ActionLineState extends State<ActionLine> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: widget.onTap,
+          autofocus: widget.autofocus,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             constraints: const BoxConstraints(minHeight: 52),

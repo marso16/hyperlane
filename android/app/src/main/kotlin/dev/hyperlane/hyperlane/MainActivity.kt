@@ -2,9 +2,11 @@ package dev.hyperlane.hyperlane
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -207,6 +209,29 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.hyperlane/platform")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // A TV, and whether this device has the system file and
+                    // folder pickers (many TVs ship without them).
+                    "traits" -> {
+                        val ui = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+                        val tv = ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                        val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*")
+                        val get = Intent(Intent.ACTION_GET_CONTENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*")
+                        val tree = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        fun handled(i: Intent) = i.resolveActivity(packageManager) != null
+                        result.success(
+                            mapOf(
+                                "tv" to tv,
+                                "canPickFiles" to (handled(open) || handled(get)),
+                                "canPickFolder" to handled(tree),
+                            ),
+                        )
+                    }
+
                     // The name the user gave the phone (Settings > About), else the model.
                     "deviceName" -> {
                         val name = try {

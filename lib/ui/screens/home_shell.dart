@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/android_glue.dart';
 import '../../services/hotspot_service.dart';
+import '../../services/web_lane.dart';
 import '../../services/launch_paths.dart';
 import '../../services/notifications.dart';
 import '../../services/transfer_hub.dart';
@@ -22,6 +23,7 @@ import 'onramp_screen.dart';
 import 'settings_screen.dart';
 import 'transit_screen.dart';
 import 'updates_section.dart';
+import '../widgets/pressable.dart';
 
 /// Top-level navigation: four numbered words, Pass, Catch, Log and Settings.
 ///
@@ -34,6 +36,7 @@ class HomeShell extends StatefulWidget {
     required this.updates,
     this.android,
     this.hotspot,
+    this.web,
     this.initialPaths = const [],
   });
 
@@ -45,6 +48,9 @@ class HomeShell extends StatefulWidget {
 
   /// Local-only hotspot control (Android only).
   final HotspotService? hotspot;
+
+  /// The page for browsers (No app needed).
+  final WebLane? web;
 
   /// File or folder paths passed when the app was started.
   final List<String> initialPaths;
@@ -218,8 +224,8 @@ class _HomeShellState extends State<HomeShell> {
   Widget _screen() {
     final hub = widget.hub;
     return switch (_index) {
-      0 => OnRampScreen(lan: hub.lan, hub: hub),
-      1 => ExitScreen(lan: hub.lan, hub: hub, hotspot: widget.hotspot),
+      0 => OnRampScreen(lan: hub.lan, hub: hub, web: widget.web),
+      1 => ExitScreen(lan: hub.lan, hub: hub, hotspot: widget.hotspot, web: widget.web),
       2 => LogbookScreen(logbook: hub.logbook, hub: hub, lan: hub.lan),
       _ => SettingsScreen(lan: hub.lan, settings: hub.settings, updates: widget.updates),
     };
@@ -510,8 +516,7 @@ class _RailTabState extends State<_RailTab> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: widget.onTap,
           child: SizedBox(
             height: 40,
@@ -575,8 +580,7 @@ class _BottomBar extends StatelessWidget {
                   selected: i == index,
                   label: tabs[i],
                   excludeSemantics: true,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
+                  child: Pressable(
                     onTap: () => onSelect(i),
                     child: SizedBox(
                       height: 58,

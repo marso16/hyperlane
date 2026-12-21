@@ -167,6 +167,17 @@ class PairState extends ChangeNotifier {
   void _update() => notifyListeners();
 }
 
+/// Transfers that do not go through the engine, such as a browser on the
+/// web page. The lane feeds the hub engine-style events with
+/// [TransferHub.feed] and gets the user's answers back here.
+abstract class ExternalLane {
+  /// The user answered offer [id]: [saveDir] to catch it, null to decline.
+  void answered(String id, String? saveDir);
+
+  /// The user stopped transfer [id].
+  void cancel(String id);
+}
+
 typedef SaveDirResolver = Future<({String dir, String? note})> Function(String? chosen);
 typedef FreeSpace = Future<int?> Function(String dir);
 
@@ -545,7 +556,7 @@ class TransferHub extends ChangeNotifier {
       note: target.note,
     );
     _remember(t);
-    lan.engine.command(AnswerOffer(offer.id, target.dir));
+    _command(AnswerOffer(offer.id, target.dir));
     return t;
   }
 
@@ -574,7 +585,7 @@ class TransferHub extends ChangeNotifier {
     final offer = _offerById(offerId);
     if (offer == null) return;
     _offers.remove(offer);
-    lan.engine.command(AnswerOffer(offer.id, null));
+    _command(AnswerOffer(offer.id, null));
     logbook.add(Trip(
       direction: TripDirection.received,
       outcome: TripOutcome.declined,
@@ -594,7 +605,7 @@ class TransferHub extends ChangeNotifier {
     final t = byId(id);
     if (t == null || !t.active) return;
     t._cancelledHere = true;
-    lan.engine.command(CancelTransfer(id));
+    _command(CancelTransfer(id));
   }
 
   /// Continues an interrupted send, at the device's current address.
@@ -622,7 +633,7 @@ class TransferHub extends ChangeNotifier {
     if (t == null || t.stage != TransferStage.interrupted) return;
     t._cancelledHere = true;
     if (t.sending) {
-      lan.engine.command(CancelTransfer(id)); // answered with TransferStopped
+      _command(CancelTransfer(id)); // answered with TransferStopped
       return;
     }
     lan.engine.command(DiscardTransfer(id));
@@ -660,6 +671,61 @@ class TransferHub extends ChangeNotifier {
       t.host = d.address.address;
       t.port = d.port;
       lan.engine.command(RetargetSend(t.id, t.host!, t.port!));
+    }
+  }
+
+  // ------------------------------------------------------------- browsers
+
+  final _external = <String, ExternalLane>{};
+
+  /// Transfer or offer [id] belongs to [lane], not to the engine.
+  void attachExternal(String id, ExternalLane lane) => _external[id] = lane;
+
+  void detachExternal(String id) => _external.remove(id);
+
+  /// An event from an external lane, handled like one from the engine.
+  void feed(EngineEvent e) => _onEvent(e);
+
+  /// A send that an external lane carries out (a browser downloading what
+  /// is in your hand). Starts rolling at once.
+  Transfer startExternalSend({
+    required String id,
+    required PeerInfo peer,
+    required List<SendItem> items,
+    required ExternalLane lane,
+  }) {
+    attachExternal(id, lane);
+    final t = Transfer(
+      id: id,
+      direction: TripDirection.sent,
+      peer: peer,
+      files: [for (final i in items) OfferFile(path: i.relativePath, size: i.size)],
+      streams: 1,
+      sourcePaths: [for (final i in items) i.path],
+      isText: [for (final i in items) i.isText],
+    );
+    _remember(t);
+    _roll(t);
+    return t;
+  }
+
+  void _command(EngineCommand c) {
+    final (id, lane) = switch (c) {
+      AnswerOffer(:final id) => (id, _external[id]),
+      CancelTransfer(:final id) => (id, _external[id]),
+      _ => ('', null),
+    };
+    if (lane == null) {
+      lan.engine.command(c);
+      return;
+    }
+    switch (c) {
+      case AnswerOffer(:final saveDir):
+        lane.answered(id, saveDir);
+      case CancelTransfer():
+        lane.cancel(id);
+      default:
+        break;
     }
   }
 

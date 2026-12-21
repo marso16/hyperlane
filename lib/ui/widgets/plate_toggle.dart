@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import '../theme/theme.dart';
+import 'pressable.dart';
 
 /// On/off switch drawn as a rectangle with a square slider and an On/Off
 /// label. Used instead of Material's rounded switch.
@@ -19,7 +20,7 @@ class PlateToggle extends StatelessWidget {
       button: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
+        child: Pressable(
           onTap: () => onChanged(!value),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),

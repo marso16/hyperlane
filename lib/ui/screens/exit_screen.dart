@@ -7,6 +7,8 @@ import '../format.dart';
 import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../../services/hotspot_service.dart';
+import '../../services/web_lane.dart';
+import 'web_lane_screen.dart';
 import '../widgets/device_plate.dart' show osName;
 import '../widgets/firewall_notice.dart';
 import '../widgets/glyphs.dart';
@@ -18,6 +20,7 @@ import '../widgets/transit_widgets.dart';
 import 'hotspot_screen.dart';
 import 'hotspot_scan_screen.dart';
 import 'transit_screen.dart';
+import '../widgets/pressable.dart';
 
 /// Catch: files passed to you arrive here. Waiting offers come first, then
 /// how other devices find this one: its name, its address and a code.
@@ -27,11 +30,15 @@ class ExitScreen extends StatelessWidget {
     required this.lan,
     required this.hub,
     this.hotspot,
+    this.web,
   });
 
   final LanService lan;
   final TransferHub hub;
   final HotspotService? hotspot;
+
+  /// The page for browsers (No app needed).
+  final WebLane? web;
 
   Future<void> _answer(BuildContext context, PendingOffer offer) async {
     final t = await showOfferDialog(context, hub, offer);
@@ -41,7 +48,7 @@ class ExitScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([lan, hub]),
+      listenable: Listenable.merge([lan, hub, ?web]),
       builder: (context, _) {
         final p = HlPalette.of(context);
         final wide = MediaQuery.sizeOf(context).width >= 720;
@@ -129,6 +136,19 @@ class ExitScreen extends StatelessWidget {
               addresses,
               if (qr != null) ...[const SizedBox(height: 18), Align(alignment: Alignment.centerLeft, child: qr)],
             ],
+            if (web != null) ...[
+              const SizedBox(height: 36),
+              const SectionMarker('No app? A browser works too'),
+              ActionLine(
+                label: web!.isOpen ? 'The page is open' : 'Open a page for a browser',
+                detail: web!.isOpen
+                    ? (web!.links.isEmpty ? 'No network yet.' : web!.links.first.replaceFirst('http://', ''))
+                    : 'Any phone or computer on this network can pass you files, or take what is in your hand.',
+                accent: web!.isOpen,
+                onTap: () => openWebLaneScreen(context, web: web!, hub: hub),
+                trailing: GlyphIcon(Glyph.arrow, size: 16, color: web!.isOpen ? p.accent : p.muted),
+              ),
+            ],
             const SizedBox(height: 36),
             const SectionMarker('No router? Off the grid'),
             ActionLine(
@@ -192,9 +212,10 @@ class _OfferRowState extends State<_OfferRow> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: widget.onTap,
+          markColor: p.onAccent,
+          markInset: 4,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             margin: const EdgeInsets.only(bottom: 2),

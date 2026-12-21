@@ -7,6 +7,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import 'glyphs.dart';
 import 'lane_marking.dart';
+import 'pressable.dart';
 
 /// Asks whether to catch an incoming transfer. The whole window turns blue
 /// and says who wants to pass what, with one big "Catch it" and a quiet
@@ -214,9 +215,11 @@ class _OfferTakeoverState extends State<_OfferTakeover> with SingleTickerProvide
           ),
         const SizedBox(height: 12),
         Text(
-          paired
-              ? 'Paired, so it is really ${o.from.name}. Encrypted on the way.'
-              : 'Encrypted. To let ${o.from.name} pass you files without asking, pair with it from Pass.',
+          o.from.os == 'WEB'
+              ? 'From the page you opened for a browser, on this network. Plain HTTP, not encrypted: catch it only if you expect it.'
+              : paired
+                  ? 'Paired, so it is really ${o.from.name}. Encrypted on the way.'
+                  : 'Encrypted. To let ${o.from.name} pass you files without asking, pair with it from Pass.',
           style: TextStyle(color: fg, fontSize: 13, height: 1.5),
         ),
       ],
@@ -300,6 +303,7 @@ class _CatchButton extends StatefulWidget {
 
 class _CatchButtonState extends State<_CatchButton> {
   bool _hover = false;
+  bool _focus = false;
 
   @override
   Widget build(BuildContext context) {
@@ -314,21 +318,24 @@ class _CatchButtonState extends State<_CatchButton> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: widget.onTap,
+          autofocus: true,
+          markColor: p.onAccent,
+          markInset: -5,
+          onFocusMark: (v) => setState(() => _focus = v),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             height: 68,
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            color: enabled ? (_hover ? p.text : p.onAccent) : p.onAccent.withValues(alpha: 0.6),
+            color: enabled ? ((_hover || _focus) ? p.text : p.onAccent) : p.onAccent.withValues(alpha: 0.6),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     'Catch it',
                     style: TextStyle(
-                      color: _hover && enabled ? p.base : p.accent,
+                      color: (_hover || _focus) && enabled ? p.base : p.accent,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
@@ -337,7 +344,7 @@ class _CatchButtonState extends State<_CatchButton> {
                 ),
                 Transform.rotate(
                   angle: 1.5708,
-                  child: GlyphIcon(Glyph.arrow, size: 22, color: _hover && enabled ? p.base : p.accent),
+                  child: GlyphIcon(Glyph.arrow, size: 22, color: (_hover || _focus) && enabled ? p.base : p.accent),
                 ),
               ],
             ),
@@ -363,9 +370,9 @@ class _NotNow extends StatelessWidget {
       excludeSemantics: true,
       child: MouseRegion(
         cursor: onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: onTap,
+          markColor: p.onAccent,
           child: Container(
             height: 52,
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -405,9 +412,10 @@ class _Check extends StatelessWidget {
       excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: onChanged == null ? null : () => onChanged!(!value),
+          markColor: fg,
+          markInset: -4,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Row(
