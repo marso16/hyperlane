@@ -12,6 +12,7 @@ import '../widgets/markers.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import 'transit_screen.dart';
+import '../widgets/pressable.dart';
 
 /// Log: every trip, passed and caught, as a dense table under two totals.
 class LogbookScreen extends StatelessWidget {
@@ -318,8 +319,8 @@ class _Again extends StatelessWidget {
       button: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
+          markInset: -5,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40),

@@ -12,6 +12,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
 import '../widgets/sign_plate.dart';
 import '../widgets/transit_widgets.dart';
+import '../widgets/pressable.dart';
 
 /// Opens the In transit screen for [transfer].
 Future<void> openTransit(BuildContext context, TransferHub hub, Transfer transfer) {
@@ -222,8 +223,8 @@ class _Back extends StatelessWidget {
         excludeSemantics: true,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          child: Pressable(
+            markInset: -5,
             onTap: onTap,
             child: SizedBox(
               height: 44,
@@ -590,7 +591,7 @@ class _FileRow extends StatelessWidget {
       label: 'Open ${p.posix.basename(name)}',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onOpen, child: row),
+        child: Pressable(onTap: onOpen, child: row),
       ),
     );
   }
@@ -694,8 +695,7 @@ class _LinkButton extends StatelessWidget {
       button: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: onTap,
           child: SizedBox(
             height: 48,
@@ -729,9 +729,10 @@ class _BarButton extends StatelessWidget {
     final p = HlPalette.of(context);
     return Semantics(
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
+        markColor: primary ? p.onAccent : null,
+        markInset: 4,
         child: Container(
           height: 64,
           alignment: Alignment.center,

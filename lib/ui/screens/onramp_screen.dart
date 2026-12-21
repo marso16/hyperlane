@@ -22,15 +22,22 @@ import '../widgets/lane_marking.dart';
 import '../widgets/pair_dialog.dart';
 import '../widgets/transit_widgets.dart';
 import 'transit_screen.dart';
+import '../widgets/pressable.dart';
+import '../../services/device_traits.dart';
+import '../../services/web_lane.dart';
+import 'web_lane_screen.dart';
 
 /// Pass: the devices around you in large type, and what is in your hand at
 /// the bottom. Tap a device to pass it everything in your hand, or drag the
 /// hand (or files from the desktop) onto a device.
 class OnRampScreen extends StatefulWidget {
-  const OnRampScreen({super.key, required this.lan, required this.hub});
+  const OnRampScreen({super.key, required this.lan, required this.hub, this.web});
 
   final LanService lan;
   final TransferHub hub;
+
+  /// The page for browsers, for "Pass to a browser".
+  final WebLane? web;
 
   /// Forces the desktop or phone buttons, for the README screenshots.
   @visibleForTesting
@@ -254,6 +261,7 @@ class _OnRampScreenState extends State<OnRampScreen> {
               selected: _selectedDeviceIds.length,
               canSend: ramp.isNotEmpty && _selectedDeviceIds.isNotEmpty,
               onConnect: () => _connect(context),
+              onBrowser: widget.web == null ? null : () => openWebLaneScreen(context, web: widget.web!, hub: hub),
               onPick: () => _startPicking(),
               onCancelPick: _stopPicking,
               onSendPicked: () => _sendToSelected(context),
@@ -264,11 +272,10 @@ class _OnRampScreenState extends State<OnRampScreen> {
                 padding: EdgeInsets.symmetric(horizontal: side),
                 child: Row(
                   children: [
-                    Expanded(child: Text('On the way', style: TextStyle(color: pal.muted, fontSize: 14))),
-                    Text(
-                      '${hub.activeTransfers.length} moving',
-                      style: TextStyle(color: pal.muted, fontSize: 14),
+                    Expanded(
+                      child: Text('On the way', style: TextStyle(color: pal.muted, fontSize: 14)),
                     ),
+                    Text('${hub.activeTransfers.length} moving', style: TextStyle(color: pal.muted, fontSize: 14)),
                   ],
                 ),
               ),
@@ -332,6 +339,7 @@ class _OnRampScreenState extends State<OnRampScreen> {
             child: DevicePlate(
               device: d,
               index: i + 1,
+              autofocus: i == 0 && !(OnRampScreen.debugDesktopLayout ?? (!Platform.isAndroid && !Platform.isIOS)),
               onTap: () => _send(context, d),
               onSelect: () => _toggleDeviceSelection(d.info.id),
               paired: paired,
@@ -360,7 +368,10 @@ class _Heading extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HlPalette.of(context);
     final t = Text(title, style: HlText.display(wide ? 40 : 34).copyWith(color: p.text));
-    final c = Text(caption, style: TextStyle(color: p.muted, fontSize: wide ? 14 : 13));
+    final c = Text(
+      caption,
+      style: TextStyle(color: p.muted, fontSize: wide ? 14 : 13),
+    );
     if (!wide) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [t, const SizedBox(height: 8), c]);
     }
@@ -386,7 +397,9 @@ class _Looking extends StatelessWidget {
     final p = HlPalette.of(context);
     return Container(
       padding: EdgeInsets.fromLTRB(side, 28, side, 24),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.rule))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: p.rule)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -416,6 +429,7 @@ class _Links extends StatelessWidget {
     required this.onPick,
     required this.onCancelPick,
     required this.onSendPicked,
+    this.onBrowser,
   });
 
   final double side;
@@ -428,6 +442,7 @@ class _Links extends StatelessWidget {
   final VoidCallback onPick;
   final VoidCallback onCancelPick;
   final VoidCallback onSendPicked;
+  final VoidCallback? onBrowser;
 
   @override
   Widget build(BuildContext context) {
@@ -445,6 +460,7 @@ class _Links extends StatelessWidget {
             if (wide) Text('Not here?', style: TextStyle(color: p.muted, fontSize: 14)),
             _TextLink(wide ? 'Type a code or address' : 'Type a code', onTap: onConnect),
             if (canPick) _TextLink('Pass to several', onTap: onPick),
+            if (onBrowser != null) _TextLink(wide ? 'Pass to a browser' : 'Browser', onTap: onBrowser),
           ];
     return Padding(
       padding: EdgeInsets.fromLTRB(wide ? side + 72 : side + 30, 14, side, 4),
@@ -484,8 +500,8 @@ class _TextLinkState extends State<_TextLink> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
+          markInset: -5,
           onTap: widget.onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
@@ -556,9 +572,7 @@ class _SweepInState extends State<_SweepIn> with SingleTickerProviderStateMixin 
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _t,
-      builder: (context, child) => _t.value >= 1
-          ? child!
-          : ClipRect(clipper: _RevealClipper(_t.value), child: child),
+      builder: (context, child) => _t.value >= 1 ? child! : ClipRect(clipper: _RevealClipper(_t.value), child: child),
       child: widget.child,
     );
   }
@@ -629,35 +643,43 @@ class _Tray extends StatelessWidget {
         ),
       );
     } else if (ramp.isEmpty) {
-      amount = Text(
-        'Empty',
-        style: HlText.display(wide ? 72 : 52).copyWith(color: sub),
-      );
+      amount = Text('Empty', style: HlText.display(wide ? 72 : 52).copyWith(color: sub));
     } else {
       amount = Wrap(
         crossAxisAlignment: WrapCrossAlignment.end,
         spacing: wide ? 22 : 14,
         children: [
           Text.rich(
-            TextSpan(children: [
-              TextSpan(text: amountNum),
-              TextSpan(
-                text: ' $unit',
-                style: HlText.display(wide ? 40 : 26).copyWith(color: fg),
-              ),
-            ]),
+            TextSpan(
+              children: [
+                TextSpan(text: amountNum),
+                TextSpan(
+                  text: ' $unit',
+                  style: HlText.display(wide ? 40 : 26).copyWith(color: fg),
+                ),
+              ],
+            ),
             style: HlText.display(wide ? 96 : 60).copyWith(color: fg, height: 0.9),
           ),
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Text(fileCount(ramp.length), style: TextStyle(color: fg, fontSize: wide ? 18 : 15)),
+            child: Text(
+              fileCount(ramp.length),
+              style: TextStyle(color: fg, fontSize: wide ? 18 : 15),
+            ),
           ),
         ],
       );
     }
 
+    final canFiles = DeviceTraits.canPickFiles;
+    final canFolder = DeviceTraits.canPickFolder;
     final names = ramp.isEmpty
-        ? (desktop ? 'Add files, or drop them anywhere on this window.' : 'Add files, photos, a folder or text.')
+        ? (desktop
+              ? 'Add files, or drop them anywhere on this window.'
+              : !canFiles && !canFolder
+              ? 'This device has no file picker. Share files to Hyperlane from another app, or text from the clipboard. Catching works as usual.'
+              : 'Add files, photos, a folder or text.')
         : _summary(ramp.map((i) => _baseName(i.relativePath)).toList());
 
     final head = Row(
@@ -669,7 +691,11 @@ class _Tray extends StatelessWidget {
         Expanded(
           child: ramp.isNotEmpty && !busy
               ? Text(
-                  dark ? 'Drag up onto a device' : 'Tap a device, or drag this onto one',
+                  DeviceTraits.tv
+                      ? 'Pick a device above'
+                      : dark
+                      ? 'Drag up onto a device'
+                      : 'Tap a device, or drag this onto one',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
@@ -681,18 +707,28 @@ class _Tray extends StatelessWidget {
     );
 
     final namesLine = ramp.isEmpty
-        ? Text(names, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: sub, fontSize: 14))
+        ? Text(
+            names,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: sub, fontSize: 14),
+          )
         : _Toggle(
             open: open,
             onTap: onToggle,
             color: sub,
-            child: Text(names, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: sub, fontSize: 14)),
+            child: Text(
+              names,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: sub, fontSize: 14),
+            ),
           );
 
     final actions = [
-      ('Add files', onFiles, desktop ? (Platform.isMacOS ? 'Cmd O' : 'Ctrl O') : null),
-      if (!desktop) ('Photos', onMedia, null),
-      ('Add a folder', onFolder, null),
+      if (canFiles) ('Add files', onFiles, desktop ? (Platform.isMacOS ? 'Cmd O' : 'Ctrl O') : null),
+      if (!desktop && canFiles) ('Photos', onMedia, null),
+      if (canFolder) ('Add a folder', onFolder, null),
       ('Text from clipboard', onText, null),
       if (ramp.isNotEmpty) ('Empty your hand', onClear, null),
     ];
@@ -732,20 +768,11 @@ class _Tray extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (MediaQuery.sizeOf(context).width >= 1000) ...[
-                  _Stack(hub: hub),
-                  const SizedBox(width: 40),
-                ],
+                if (MediaQuery.sizeOf(context).width >= 1000) ...[_Stack(hub: hub), const SizedBox(width: 40)],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      head,
-                      const SizedBox(height: 8),
-                      amount,
-                      const SizedBox(height: 8),
-                      namesLine,
-                    ],
+                    children: [head, const SizedBox(height: 8), amount, const SizedBox(height: 8), namesLine],
                   ),
                 ),
                 const SizedBox(width: 40),
@@ -767,6 +794,12 @@ class _Tray extends StatelessWidget {
       return _draggable(context, body, ramp.length, busy);
     }
 
+    final cardActions = [
+      if (canFiles) ('Files', onFiles),
+      if (canFiles) ('Photos', onMedia),
+      if (canFolder) ('Folder', onFolder),
+      ('Text', onText),
+    ];
     final card = Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       color: p.text,
@@ -787,18 +820,13 @@ class _Tray extends StatelessWidget {
           Container(height: 1, color: ruleColor),
           Row(
             children: [
-              for (final (i, a) in [
-                ('Files', onFiles),
-                ('Photos', onMedia),
-                ('Folder', onFolder),
-                ('Text', onText),
-              ].indexed)
+              for (final (i, a) in cardActions.indexed)
                 Expanded(
                   child: _CardButton(
                     label: a.$1,
                     onTap: busy ? null : a.$2,
                     fg: fg,
-                    rule: i < 3 ? ruleColor : null,
+                    rule: i < cardActions.length - 1 ? ruleColor : null,
                   ),
                 ),
             ],
@@ -817,10 +845,7 @@ class _Tray extends StatelessWidget {
       child: Container(
         color: p.accent,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        child: Text(
-          fileCount(count),
-          style: HlText.display(26).copyWith(color: p.onAccent),
-        ),
+        child: Text(fileCount(count), style: HlText.display(26).copyWith(color: p.onAccent)),
       ),
     );
     return Draggable<_Hand>(
@@ -861,14 +886,22 @@ class _Toggle extends StatelessWidget {
       label: open ? 'Hide the list' : 'Show each item',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: onTap,
           child: Row(
             children: [
               Flexible(child: child),
               const SizedBox(width: 10),
-              Text(open ? 'Hide' : 'Show all', style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w600, decoration: TextDecoration.underline, decorationColor: color)),
+              Text(
+                open ? 'Hide' : 'Show all',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                  decorationColor: color,
+                ),
+              ),
             ],
           ),
         ),
@@ -918,22 +951,22 @@ class _StackState extends State<_Stack> with SingleTickerProviderStateMixin {
         ? ''
         : (ramp.first.relativePath.contains('/') ? 'FOLDER' : (ramp.first.isText ? 'TEXT' : 'FILE'));
     Widget sheet(double dx, double dy, double turn, {Color? fill, Widget? child}) => Positioned(
-          left: dx,
-          top: dy,
-          child: Transform.rotate(
-            angle: turn,
-            child: Container(
-              width: 140,
-              height: 120,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: fill ?? p.surface,
-                border: Border.all(color: p.rule),
-              ),
-              child: child,
-            ),
+      left: dx,
+      top: dy,
+      child: Transform.rotate(
+        angle: turn,
+        child: Container(
+          width: 140,
+          height: 120,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: fill ?? p.surface,
+            border: Border.all(color: p.rule),
           ),
-        );
+          child: child,
+        ),
+      ),
+    );
     return ExcludeSemantics(
       child: SizedBox(
         width: 190,
@@ -1019,14 +1052,15 @@ class _ActionRowState extends State<_ActionRow> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             height: 46,
             padding: EdgeInsets.only(left: _hover && enabled ? 8 : 0),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: widget.rule))),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: widget.rule)),
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -1063,13 +1097,18 @@ class _CardButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: onTap != null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Pressable(
         onTap: onTap,
+        markColor: fg,
+        markInset: 4,
         child: Container(
           height: 48,
           alignment: Alignment.center,
-          decoration: rule == null ? null : BoxDecoration(border: Border(right: BorderSide(color: rule!))),
+          decoration: rule == null
+              ? null
+              : BoxDecoration(
+                  border: Border(right: BorderSide(color: rule!)),
+                ),
           child: Text(
             label,
             maxLines: 1,
@@ -1108,7 +1147,9 @@ class _ItemRow extends StatelessWidget {
     final folder = p.posix.dirname(name);
     final base = p.posix.basename(name);
     return Container(
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: rule)),
+      ),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
@@ -1116,9 +1157,19 @@ class _ItemRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(base, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 14)),
+                Text(
+                  base,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: fg, fontSize: 14),
+                ),
                 if (folder != '.')
-                  Text(folder, maxLines: 1, overflow: TextOverflow.ellipsis, style: HlText.mono.copyWith(color: sub, fontSize: 11)),
+                  Text(
+                    folder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HlText.mono.copyWith(color: sub, fontSize: 11),
+                  ),
               ],
             ),
           ),
@@ -1130,8 +1181,7 @@ class _ItemRow extends StatelessWidget {
             excludeSemantics: true,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: Pressable(
                 onTap: onRemove,
                 child: SizedBox(
                   width: 44,

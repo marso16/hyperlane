@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/lane_marking.dart';
+import '../widgets/pressable.dart';
 
 /// Opens the camera to read the code on another device's Exit screen.
 /// Returns the device once it answered, or null.
@@ -96,8 +97,7 @@ class _ScanScreenState extends State<ScanScreen> {
                       Semantics(
                         button: true,
                         label: 'Back',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        child: Pressable(
                           onTap: () => Navigator.of(context).pop(),
                           child: Container(
                             width: 44,

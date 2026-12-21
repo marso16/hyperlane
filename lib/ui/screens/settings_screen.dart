@@ -18,6 +18,7 @@ import '../widgets/qr_plate.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/sign_plate.dart';
 import 'updates_section.dart';
+import '../widgets/pressable.dart';
 
 /// Settings: device name, save folder, lanes, theme and updates.
 class SettingsScreen extends StatefulWidget {
@@ -232,7 +233,7 @@ class _Row extends StatelessWidget {
       label: label,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: row),
+        child: Pressable(onTap: onTap, child: row),
       ),
     );
   }
@@ -250,8 +251,8 @@ class _SmallAction extends StatelessWidget {
       button: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: Pressable(
+          markInset: -5,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40, minWidth: 40),
@@ -288,7 +289,7 @@ class _Stepper extends StatelessWidget {
           enabled: enabled,
           child: MouseRegion(
             cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-            child: GestureDetector(
+            child: Pressable(
               onTap: enabled ? () => onChanged(to) : null,
               child: Container(
                 width: 36,
@@ -369,8 +370,7 @@ class _Words<T> extends StatelessWidget {
             excludeSemantics: true,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: Pressable(
                 onTap: () => onChanged(v),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),

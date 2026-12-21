@@ -13,11 +13,15 @@ class ScreenFrame extends StatelessWidget {
     required this.title,
     required this.caption,
     required this.children,
+    this.leading,
   });
 
   final String title;
   final String caption;
   final List<Widget> children;
+
+  /// Shown above the title, such as a way back.
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +37,7 @@ class ScreenFrame extends StatelessWidget {
           child: ListView(
             padding: EdgeInsets.fromLTRB(wide ? 48 : 20, wide ? 36 : 26, wide ? 48 : 20, 32),
             children: [
+              if (leading != null) ...[leading!, const SizedBox(height: 10)],
               if (wide)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,

@@ -6,6 +6,7 @@ import '../theme/palette.dart';
 import '../theme/theme.dart';
 import 'glyphs.dart';
 import 'lane_marking.dart';
+import 'pressable.dart';
 
 /// The speed as one very large number with its unit beside it, such as
 /// `83.4 MB/s`. The number does not jump in width as it changes.
@@ -100,8 +101,7 @@ class _TransferStripState extends State<TransferStrip> {
             cursor: SystemMouseCursors.click,
             onEnter: (_) => setState(() => _hover = true),
             onExit: (_) => setState(() => _hover = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: Pressable(
               onTap: widget.onOpen,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),

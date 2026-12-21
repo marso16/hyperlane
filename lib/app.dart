@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/android_glue.dart';
+import 'services/device_traits.dart';
 import 'services/hotspot_service.dart';
 import 'services/lan_service.dart';
 import 'services/logbook.dart';
 import 'services/settings_store.dart';
 import 'services/transfer_hub.dart';
+import 'services/web_lane.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/theme/palette.dart';
 import 'ui/theme/theme.dart';
@@ -32,11 +34,12 @@ class HyperlaneApp extends StatefulWidget {
 
 class _HyperlaneAppState extends State<HyperlaneApp> {
   late final UpdateController _updates = widget.updates ?? UpdateController();
-  late final TransferHub _hub = widget.hub ??
-      TransferHub(lan: LanService(), settings: SettingsStore(), logbook: Logbook());
+  late final TransferHub _hub =
+      widget.hub ?? TransferHub(lan: LanService(), settings: SettingsStore(), logbook: Logbook());
 
   late final AndroidGlue _android = AndroidGlue(_hub, enabled: _owned ? null : false);
   late final HotspotService _hotspot = HotspotService();
+  late final WebLane _web = WebLane(_hub);
 
   bool get _owned => widget.hub == null;
 
@@ -50,16 +53,14 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
   Future<void> _start() async {
     await _hub.settings.load();
     unawaited(_android.start());
-    await Future.wait([
-      _hub.logbook.load(),
-      _hub.lan.start(name: _hub.settings.deviceName),
-    ]);
+    await Future.wait([_hub.logbook.load(), _hub.lan.start(name: _hub.settings.deviceName)]);
   }
 
   @override
   void dispose() {
     if (widget.updates == null) _updates.dispose();
     _android.dispose();
+    _web.dispose();
     if (_owned) {
       _hub.dispose();
       _hub.lan.dispose();
@@ -79,11 +80,20 @@ class _HyperlaneAppState extends State<HyperlaneApp> {
         theme: buildTheme(HlPalette.light, Brightness.light),
         darkTheme: buildTheme(HlPalette.dark, Brightness.dark),
         themeMode: _hub.settings.themeMode,
+        // TVs may hide the screen's edges: keep everything inside the
+        // safe area Android TV asks for (about 5% on each side).
+        builder: DeviceTraits.tv
+            ? (context, child) => ColoredBox(
+                color: HlPalette.of(context).base,
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 27), child: child),
+              )
+            : null,
         home: HomeShell(
           hub: _hub,
           updates: _updates,
           android: _android,
           hotspot: _hotspot,
+          web: _web,
           initialPaths: widget.initialPaths,
         ),
       ),
